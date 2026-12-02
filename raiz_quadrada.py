@@ -3,6 +3,9 @@
 # requires-python = ">=3.14"
 # ///
 
+# TP3 — Exercício 2
+# Versão 0.2.1 — CFA e CHCs
+
 import marimo
 
 __generated_with = "0.25.2"
@@ -12,6 +15,10 @@ app = marimo.App(width="medium")
 with app.setup:
     import marimo as mo
     import z3 as z
+    import platform
+    from time import perf_counter
+    from statistics import median
+    from importlib.metadata import version
 
 
 @app.cell
@@ -21,11 +28,7 @@ def _():
 
     ## Raiz quadrada inteira
 
-    Pretende-se verificar formalmente um programa que calcula
-    a raiz quadrada inteira de um número natural $n$,
-    utilizando apenas somas.
-
-    O programa original é:
+    Pretende-se verificar formalmente o seguinte programa:
 
     ```python
     INPUT n
@@ -39,17 +42,12 @@ def _():
     ```
 
     As variáveis são inteiros sem sinal de $w$ bits,
-    sendo $w$ par. Considera-se erro a ocorrência de
-    overflow na soma `s + t`.
+    sendo $w$ par. O overflow na soma `s + t`
+    constitui o estado de erro.
 
-    Pretende-se analisar:
-
-    - A correção parcial do programa;
-    - A segurança relativamente ao overflow;
-    - A terminação do programa.
-
-    A abordagem segue os Capítulos 3, 4 e 6 dos materiais
-    da disciplina, utilizando o Z3 como solver.
+    Pretendemos verificar a correção parcial, a segurança
+    relativamente ao overflow e a terminação, seguindo
+    as metodologias dos Capítulos 3, 4 e 6.
     """)
     return
 
@@ -61,28 +59,20 @@ def _():
 
     ### 1.1. Formulação matemática
 
-    Consideramos o vetor de variáveis:
+    O vetor de estado e o seu clone são:
 
     $$
-    X=(n,r,s,t)
+    X=(n,r,s,t),\qquad X'=(n',r',s',t')
     $$
 
-    e o respetivo clone $X'=(n',r',s',t')$.
+    O limite da precisão original é $M=2^w-1$.
 
-    O maior inteiro sem sinal representável com $w$ bits é:
-
-    $$
-    M=2^w-1
-    $$
-
-    Definimos o domínio original das variáveis por:
+    Definimos o domínio original, a pré-condição e a
+    pós-condição:
 
     $$
-    D_w(X)\equiv
-    \bigwedge_{v\in X}(0\leq v\leq M)
+    D_w(X)\equiv\bigwedge_{v\in X}0\leq v\leq M
     $$
-
-    A pré-condição e a pós-condição do programa são:
 
     $$
     A(X)\equiv 0\leq n\leq M\land n<B
@@ -92,16 +82,10 @@ def _():
     \Phi(X)\equiv r^2\leq n<(r+1)^2
     $$
 
-    O CFA possui cinco locais:
+    O CFA possui cinco locais: `system`, `loop`, `body`,
+    `stop` e `error`.
 
-    - `system`: inicialização;
-    - `loop`: avaliação da condição do ciclo;
-    - `body`: execução do corpo do ciclo;
-    - `stop`: terminação normal;
-    - `error`: ocorrência de overflow.
-
-    As ações dos locais são definidas através das seguintes
-    transformações:
+    As ações não triviais são:
 
     $$
     F_{\mathrm{system}}(X)=(n,0,1,1)
@@ -111,72 +95,55 @@ def _():
     F_{\mathrm{body}}(X)=(n,r+1,s+t+2,t+2)
     $$
 
-    Nos restantes locais, a transformação é a identidade.
+    Os restantes locais utilizam a identidade.
 
-    A expressão $s+t+2$ resulta da ordem das atribuições:
-    a atualização de $s$ utiliza o valor de $t$ já atualizado.
+    A expressão $s+t+2$ respeita a ordem das atribuições,
+    pois a atualização de $s$ utiliza o novo valor de $t$.
 
-    A partir da transformação de cada local $\ell$,
-    definimos a relação de transição:
+    A relação de transição e o weakest pre-condition
+    são derivados das mesmas atribuições:
 
     $$
     T_\ell(X,X')\equiv X'=F_\ell(X)
     $$
 
-    e o transformador weakest pre-condition:
-
     $$
-    \mathsf{wp}_\ell(Q)(X)=Q(F_\ell(X))
+    wp_\ell(Q)(X)=Q(F_\ell(X))
     $$
 
-    Ambos são derivados das mesmas atribuições simbólicas.
-
-    As guardas dos ramos são avaliadas sobre os dados
-    produzidos pelo local de origem. Assim, um ramo
-    $\ell\rightarrow\ell'$ é representado por:
+    As guardas são avaliadas após a ação de origem:
 
     $$
-    T_\ell(X,X')\land
-    \mathsf{sw}_{\ell,\ell'}(X')
+    T_a(X,X')\land sw_{a,b}(X')
     $$
 
-    Os locais `stop` e `error` são terminais e não
-    possuem ramos de saída. A pós-condição é verificada
-    separadamente no local `stop`.
+    Os locais `stop` e `error` são terminais.
+    A asserção final é verificada em `stop`,
+    separadamente da ocorrência de overflow.
 
-    **Precisão aritmética.**
+    #### Precisão aritmética
 
-    No modelo BitVec utilizamos $w+2$ bits, mantendo
-    $M=2^w-1$ como limite efetivo do programa.
-
-    Para operandos pertencentes ao domínio original:
+    Utilizamos BitVecs de $w+2$ bits para representar
+    exatamente os resultados das somas antes do teste
+    de overflow. Para operandos do domínio original:
 
     $$
-    r+1\leq 2^w
+    r+1\leq 2^w,\qquad t+2\leq 2^w+1
     $$
 
     $$
-    t+2\leq 2^w+1
+    s+t+2\leq 2^{w+1}<2^{w+2}-1
     $$
 
-    $$
-    s+t+2\leq 2^{w+1}
-    $$
+    O limite efetivo do programa continua a ser $M$.
+    Todas as comparações BitVec são sem sinal.
 
-    Estes resultados são representáveis com $w+2$ bits.
+    A pós-condição utiliza uma extensão para $2w+5$
+    bits antes das somas e multiplicações, suficiente
+    para representar os quadrados sem truncatura.
 
-    A precisão adicional permite observar o resultado
-    exato da soma antes de decidir se ocorre overflow.
-
-    A guarda de `body` para `error` verifica $s'>M$,
-    enquanto a guarda para `loop` verifica $s'\leq M$.
-
-    Na pós-condição, os operandos são estendidos para
-    $2w+5$ bits antes das somas e multiplicações,
-    evitando truncatura no cálculo dos quadrados.
-
-    No modelo Int utilizamos aritmética inteira exata,
-    representando explicitamente os mesmos limites.
+    Em Int, as operações são matematicamente exatas
+    e os limites da precisão original são explícitos.
     """)
     return
 
@@ -184,47 +151,34 @@ def _():
 @app.cell
 def _():
 
-    # Contribuição LLM:
-    # construção do CFA parametrizado, relações de transição,
-    # guardas e transformadores weakest pre-condition.
+    # Contribuição LLM: construção do CFA.
+    # Semântica preservada relativamente à versão 0.1.
 
     def criar_cfa(w, B, tipo="BitVec"):
 
-        if type(w) is not int or w < 2 or w % 2 != 0:
-            raise ValueError(
-                "w deve ser um inteiro positivo e par."
-            )
+        if type(w) is not int or w < 2 or w % 2:
+            raise ValueError("w deve ser positivo e par.")
 
         if type(B) is not int or not 1 <= B <= 2**w:
-            raise ValueError(
-                "B deve pertencer ao intervalo [1, 2**w]."
-            )
+            raise ValueError("B deve pertencer a [1, 2**w].")
 
         if tipo not in ("BitVec", "Int"):
-            raise ValueError(
-                "O tipo deve ser BitVec ou Int."
-            )
+            raise ValueError("Tipo inválido.")
 
         M = 2**w - 1
 
-        # Teoria de base e operações
         if tipo == "BitVec":
-
             largura = w + 2
             sort = z.BitVecSort(largura)
 
             def constante(v):
                 return z.BitVecVal(v, largura)
 
-            le = z.ULE
-            lt = z.ULT
+            le, lt = z.ULE, z.ULT
 
         else:
-
             sort = z.IntSort()
-
-            def constante(v):
-                return z.IntVal(v)
+            constante = z.IntVal
 
             def le(a, b):
                 return a <= b
@@ -232,128 +186,67 @@ def _():
             def lt(a, b):
                 return a < b
 
-        # Variáveis e respetivos clones
-        X = tuple(
-            z.Const(nome, sort)
-            for nome in ("n", "r", "s", "t")
-        )
-
-        X_next = tuple(
-            z.Const(nome, sort)
-            for nome in (
-                "n_next", "r_next", "s_next", "t_next"
-            )
-        )
+        X = tuple(z.Const(v, sort) for v in ("n", "r", "s", "t"))
+        X_next = tuple(z.Const(f"{v}_next", sort) for v in X)
 
         n, r, s, t = X
+        locais = ("system", "loop", "body", "stop", "error")
 
-        locais = (
-            "system", "loop", "body", "stop", "error"
-        )
-
-        # Ações dos locais
         atribuicoes = {
-            "system": (
-                n,
-                constante(0),
-                constante(1),
-                constante(1)
-            ),
-
+            "system": (n, constante(0), constante(1), constante(1)),
             "loop": X,
-
-            "body": (
-                n,
-                r + 1,
-                s + t + 2,
-                t + 2
-            ),
-
+            "body": (n, r + 1, s + t + 2, t + 2),
             "stop": X,
-
             "error": X
         }
 
-        # Relações de transição derivadas das ações
         transicoes = {
             local: z.And(*[
-                x_next == expressao
-                for x_next, expressao
-                in zip(
-                    X_next,
-                    atribuicoes[local]
-                )
+                v == expr
+                for v, expr in zip(X_next, atribuicoes[local])
             ])
             for local in locais
         }
 
-        # Pré-condição
         precondicao = z.And(
             le(constante(0), n),
             le(n, constante(M)),
             lt(n, constante(B))
         )
 
-        # Domínio original das variáveis
         dominio_original = z.And(*[
-            z.And(
-                le(constante(0), v),
-                le(v, constante(M))
-            )
+            z.And(le(constante(0), v), le(v, constante(M)))
             for v in X
         ])
 
-        # Estado admissível à entrada de system.
-        # r, s e t são arbitrários dentro do domínio original.
-        estado_inicial = z.And(
-            precondicao,
-            dominio_original
-        )
+        estado_inicial = z.And(precondicao, dominio_original)
 
-        # Guardas avaliadas sobre o estado de saída
         guardas = {
             ("system", "loop"): precondicao,
-
             ("loop", "body"): le(s, n),
-
             ("loop", "stop"): lt(n, s),
-
             ("body", "loop"): le(s, constante(M)),
-
             ("body", "error"): lt(constante(M), s)
         }
 
-        # Pós-condição sem truncatura
         if tipo == "BitVec":
-
-            # Precisão final: 2w + 5 bits
             n_ext = z.ZeroExt(largura + 1, n)
             r_ext = z.ZeroExt(largura + 1, r)
 
             postcondicao = z.And(
                 z.ULE(r_ext * r_ext, n_ext),
-                z.ULT(
-                    n_ext,
-                    (r_ext + 1) * (r_ext + 1)
-                )
+                z.ULT(n_ext, (r_ext + 1) * (r_ext + 1))
             )
 
         else:
-
             postcondicao = z.And(
                 r >= 0,
                 r * r <= n,
                 n < (r + 1) * (r + 1)
             )
 
-        # Weakest pre-condition por substituição simultânea
         def wp(local, Q):
-
-            substituicoes = tuple(
-                zip(X, atribuicoes[local])
-            )
-
-            return z.substitute(Q, *substituicoes)
+            return z.substitute(Q, *zip(X, atribuicoes[local]))
 
         return {
             "w": w,
@@ -361,28 +254,21 @@ def _():
             "M": M,
             "tipo": tipo,
             "sort": sort,
-
             "X": X,
             "X_next": X_next,
-
             "locais": locais,
             "inicial": "system",
             "terminais": ("stop", "error"),
-
             "atribuicoes": atribuicoes,
             "transicoes": transicoes,
             "guardas": guardas,
-
             "precondicao": precondicao,
             "postcondicao": postcondicao,
-
             "dominio_original": dominio_original,
             "estado_inicial": estado_inicial,
-
             "constante": constante,
             "le": le,
             "lt": lt,
-
             "wp": wp
         }
 
@@ -390,142 +276,65 @@ def _():
 
 
 @app.cell
-def _():
-    mo.md(r"""
-    ### 1.2. Locais e ramos do CFA
-
-    A tabela seguinte é gerada diretamente a partir da
-    estrutura de dados do CFA.
-
-    Para efeitos de apresentação, consideramos $w=4$,
-    $B=16$ e a teoria BitVec. Esta configuração admite
-    todas as entradas representáveis, incluindo entradas
-    que podem provocar overflow.
-
-    A coluna Ação representa a transformação local.
-    A guarda é avaliada após essa transformação.
-    """)
-    return
-
-
-@app.cell
 def _(criar_cfa):
 
-    # Contribuição LLM:
-    # apresentação do CFA a partir da estrutura implementada.
+    # Contribuição LLM: apresentação do CFA implementado.
 
-    def tabela_cfa(cfa):
+    _cfa = criar_cfa(4, 16, "Int")
 
-        linhas = []
+    _linhas = [
+        {
+            "Origem": origem,
+            "Ação": str(_cfa["atribuicoes"][origem]),
+            "Destino": destino,
+            "Guarda": str(guarda)
+        }
+        for (origem, destino), guarda in _cfa["guardas"].items()
+    ]
 
-        for origem in cfa["locais"]:
+    mo.vstack([
+        mo.md(r"""
+        ### 1.2. Representação do CFA
 
-            ramos = [
-                (destino, guarda)
-                for (local, destino), guarda
-                in cfa["guardas"].items()
-                if local == origem
-            ]
+        Exemplo com $w=4$, $B=16$ e teoria Int.
+        As ações seguem a ordem $(n,r,s,t)$.
 
-            acao = "; ".join(
-                f"{variavel}' = {expressao}"
-                for variavel, expressao
-                in zip(
-                    cfa["X"],
-                    cfa["atribuicoes"][origem]
-                )
-            )
-
-            if not ramos:
-
-                linhas.append({
-                    "Local": origem,
-                    "Ação": acao,
-                    "Destino": "Terminal",
-                    "Guarda": "—"
-                })
-
-            else:
-
-                for destino, guarda in ramos:
-
-                    linhas.append({
-                        "Local": origem,
-                        "Ação": acao,
-                        "Destino": destino,
-                        "Guarda": str(z.simplify(guarda))
-                    })
-
-        return linhas
-
-    cfa_exemplo = criar_cfa(
-        w=4,
-        B=16,
-        tipo="BitVec"
-    )
-
-    mo.ui.table(
-        tabela_cfa(cfa_exemplo),
-        selection=None
-    )
-
+        Os locais terminais `stop` e `error` não possuem
+        ramos de saída. As suas ações são identidades.
+        """),
+        mo.ui.table(_linhas, selection=None)
+    ])
     return
 
 
 @app.cell
 def _():
     mo.md(r"""
-    ### 1.3. Invariante e preservação da precisão original
+    ### 1.3. Invariante e fidelidade à precisão original
 
-    A utilização de $w+2$ bits não deve alterar o
-    comportamento do programa original.
-
-    Para demonstrar essa propriedade, consideramos o
-    seguinte candidato a invariante à entrada de `loop`:
+    Consideramos o seguinte candidato a invariante
+    à entrada de `loop`:
 
     $$
-    I(X)\equiv
-    D_w(X)\land n<B
+    I(X)\equiv D_w(X)\land n<B
     \land t=2r+1
     \land s=(r+1)^2
     \land r^2\leq n
     $$
 
-    #### Inicialização
+    **Inicialização.** A ação de `system` estabelece
+    $r=0$, $s=1$ e $t=1$. A guarda garante uma entrada
+    admissível. Logo, todas as condições de $I$ se verificam.
 
-    Depois da ação de `system`:
-
-    $$
-    r=0,\quad s=1,\quad t=1
-    $$
-
-    Verificam-se as relações:
+    **Preservação.** Admitindo $I$ e $s\leq n$:
 
     $$
-    t=2r+1,\qquad s=(r+1)^2,\qquad r^2=0\leq n
-    $$
-
-    A guarda de `system` garante que a entrada é admissível.
-    Portanto, o invariante é estabelecido inicialmente.
-
-    #### Preservação
-
-    Admitindo que $I(X)$ se verifica e que $s\leq n$,
-    a execução do corpo produz:
-
-    $$
-    r'=r+1
-    $$
-
-    $$
-    t'=t+2=2r'+1
+    r'=r+1,\qquad t'=t+2=2r'+1
     $$
 
     $$
     s'=s+t+2=(r+2)^2=(r'+1)^2
     $$
-
-    Além disso:
 
     $$
     (r')^2=s\leq n
@@ -537,39 +346,26 @@ def _():
     r'\leq 2^{w/2}-1\leq M
     $$
 
-    Consequentemente:
-
     $$
-    t'=2r'+1
-    \leq 2^{w/2+1}-1
-    \leq M
+    t'=2r'+1\leq 2^{w/2+1}-1\leq M
     $$
 
-    A última desigualdade é válida para $w\geq 2$.
+    Assim, $r'$ e $t'$ permanecem na precisão original,
+    mesmo quando a soma que atualiza $s$ causa overflow.
 
-    Assim, as atualizações de $r$ e $t$ permanecem dentro
-    da precisão original, mesmo quando ocorre overflow
-    na atualização de $s$.
+    Se $s'\leq M$, o invariante é preservado no regresso
+    ao ciclo. Caso contrário, o CFA termina em `error`,
+    conservando o resultado excessivo.
 
-    Se $s'\leq M$, o CFA regressa a `loop` e preserva
-    o invariante.
+    Como `loop` utiliza a identidade, o domínio é também
+    preservado nas transferências para `body` e `stop`.
 
-    Se $s'>M$, o CFA termina em `error`, conservando
-    o resultado excessivo para permitir observar o overflow.
+    Inicialmente, $r,s,t$ são arbitrários dentro do domínio
+    original e são substituídos pela ação de `system`.
 
-    Como `loop` não altera os dados, o domínio original
-    também é preservado nas transferências para `body`
-    e `stop`.
-
-    O estado inicial pertence ao domínio original.
-    Os valores de $r$, $s$ e $t$ são inicialmente
-    arbitrários nesse domínio, sendo substituídos
-    pela ação de `system`.
-
-    O invariante não é acrescentado às relações de
-    transição. A sua validade será verificada através
-    das obrigações de inicialização e preservação,
-    evitando assumir aquilo que se pretende demonstrar.
+    O invariante não faz parte das relações de transição.
+    A sua validade é demonstrada por indução e verificada
+    através das obrigações SMT seguintes.
     """)
     return
 
@@ -577,129 +373,56 @@ def _():
 @app.cell
 def _():
 
-    # Contribuição LLM:
-    # representação do candidato a invariante e
-    # operações auxiliares sobre predicados.
+    # Contribuição LLM: invariante e operações simbólicas.
 
     def invariante_ciclo(cfa):
 
         n, r, s, t = cfa["X"]
 
-        # Precisão suficiente para representar os quadrados.
         if cfa["tipo"] == "BitVec":
-
-            extensao = r.size() + 1
-
-            n_i = z.ZeroExt(extensao, n)
-            r_i = z.ZeroExt(extensao, r)
-            s_i = z.ZeroExt(extensao, s)
-            t_i = z.ZeroExt(extensao, t)
-
-            le_i = z.ULE
-
+            n, r, s, t = [
+                z.ZeroExt(v.size() + 1, v)
+                for v in (n, r, s, t)
+            ]
+            le = z.ULE
         else:
-
-            n_i, r_i, s_i, t_i = n, r, s, t
-
-            def le_i(a, b):
-                return a <= b
+            le = cfa["le"]
 
         return z.And(
             cfa["dominio_original"],
             cfa["precondicao"],
-
-            t_i == 2 * r_i + 1,
-
-            s_i == (r_i + 1) * (r_i + 1),
-
-            le_i(r_i * r_i, n_i)
+            t == 2 * r + 1,
+            s == (r + 1) * (r + 1),
+            le(r * r, n)
         )
 
     def predicado_next(cfa, predicado):
-
         return z.substitute(
-            predicado,
-            *tuple(zip(
-                cfa["X"],
-                cfa["X_next"]
-            ))
+            predicado, *zip(cfa["X"], cfa["X_next"])
         )
 
     def estado_concreto(variaveis, valores):
-
         if len(variaveis) != len(valores):
-            raise ValueError(
-                "Número de variáveis e valores diferente."
-            )
+            raise ValueError("Dimensões incompatíveis.")
 
         return z.And(*[
-            variavel == valor
-            for variavel, valor
-            in zip(variaveis, valores)
+            v == valor for v, valor in zip(variaveis, valores)
         ])
 
     return (
-        estado_concreto,
         invariante_ciclo,
-        predicado_next
+        predicado_next,
+        estado_concreto
     )
 
 
 @app.cell
 def _():
-    mo.md(r"""
-    ### 1.4. Validação do CFA
 
-    Para verificar a validade de uma implicação
-    $P\Rightarrow Q$, submetemos ao solver a fórmula:
+    # Contribuição LLM: mecanismo comum de validação SMT.
+    # Reutilizado nas duas primeiras alíneas.
 
-    $$
-    P\land\neg Q
-    $$
-
-    Se o resultado for `unsat`, a implicação é válida.
-
-    O resultado `sat` indica a existência de um
-    contraexemplo e `unknown` representa uma
-    verificação inconclusiva.
-
-    Os testes incluem:
-
-    - Inicialização e preservação do invariante;
-    - Transições concretas normais e de overflow;
-    - Guardas complementares e restrições da entrada;
-    - Coerência entre as ações, as relações de
-      transição e os transformadores wp;
-    - Ausência de truncatura na precisão auxiliar;
-    - Preservação dos limites originais de r e t;
-    - Representação correta da asserção final.
-
-    As verificações são realizadas em BitVec e Int.
-
-    Os testes com resultado esperado `sat` asseguram
-    a existência das transições concretas, evitando
-    que a sua validação seja satisfeita trivialmente
-    por uma relação de transição impossível.
-
-    A validação desta alínea não pretende ainda
-    demonstrar a segurança global para um determinado
-    limite B, nem resolver os sistemas de CHCs.
-    """)
-    return
-
-
-@app.cell
-def _():
-
-    # Contribuição LLM:
-    # função comum para executar e registar consultas SMT.
-
-    def verificar_smt(
-        nome,
-        formula,
-        esperado,
-        timeout=5000
-    ):
+    def verificar_smt(nome, formula, esperado=z.unsat, timeout=10000):
 
         solver = z.Solver()
         solver.set(timeout=timeout)
@@ -707,27 +430,15 @@ def _():
 
         resultado = solver.check()
 
-        detalhe = ""
-
-        if resultado == z.sat and esperado == z.unsat:
-
-            detalhe = str(solver.model())
-
-        elif resultado == z.unknown:
-
-            detalhe = solver.reason_unknown()
-
         if resultado == esperado:
-
-            estado = "OK"
+            estado, detalhe = "OK", ""
 
         elif resultado == z.unknown:
-
-            estado = "Inconclusivo"
+            estado, detalhe = "Inconclusivo", solver.reason_unknown()
 
         else:
-
             estado = "FALHOU"
+            detalhe = str(solver.model()) if resultado == z.sat else ""
 
         return {
             "Teste": nome,
@@ -749,231 +460,124 @@ def _(
 ):
 
     # Contribuição LLM:
-    # testes essenciais da semântica e estrutura do CFA.
+    # testes de regressão da alínea 1, reorganizados
+    # sem eliminar as propriedades anteriormente verificadas.
 
     def testar_cfa(tipo, timeout=5000):
 
         cfa = criar_cfa(4, 16, tipo)
 
-        X = cfa["X"]
-        X_next = cfa["X_next"]
-
+        X, X_next = cfa["X"], cfa["X_next"]
         n, r, s, t = X
+        T, sw = cfa["transicoes"], cfa["guardas"]
 
-        T = cfa["transicoes"]
-        sw = cfa["guardas"]
-        wp = cfa["wp"]
-
-        resultados = []
-
-        # 1. Transições concretas
-        #
-        # Cada caso verifica a existência da transição e
-        # a impossibilidade de uma saída diferente.
+        testes = []
 
         casos = [
-            (
-                "Inicialização",
-                "system",
-                (8, 3, 7, 9),
-                (8, 0, 1, 1),
-                "loop"
-            ),
-            (
-                "Entrada no ciclo",
-                "loop",
-                (8, 1, 4, 3),
-                (8, 1, 4, 3),
-                "body"
-            ),
-            (
-                "Iteração normal",
-                "body",
-                (8, 1, 4, 3),
-                (8, 2, 9, 5),
-                "loop"
-            ),
-            (
-                "Saída do ciclo",
-                "loop",
-                (8, 2, 9, 5),
-                (8, 2, 9, 5),
-                "stop"
-            ),
-            (
-                "Overflow com t atualizado",
-                "body",
-                (9, 2, 9, 5),
-                (9, 3, 16, 7),
-                "error"
-            )
+            ("system", (8, 3, 7, 9), (8, 0, 1, 1), "loop"),
+            ("loop", (8, 1, 4, 3), (8, 1, 4, 3), "body"),
+            ("body", (8, 1, 4, 3), (8, 2, 9, 5), "loop"),
+            ("loop", (8, 2, 9, 5), (8, 2, 9, 5), "stop"),
+            ("body", (9, 2, 9, 5), (9, 3, 16, 7), "error")
         ]
 
-        for nome, origem, entrada, saida, destino in casos:
+        # Existência e correção de cada transição concreta.
+        for origem, entrada, saida, destino in casos:
 
+            nome = f"{origem} -> {destino}"
             contexto = z.And(
                 estado_concreto(X, entrada),
                 T[origem]
             )
 
-            saida_esperada = z.And(
+            objetivo = z.And(
                 estado_concreto(X_next, saida),
-                predicado_next(
-                    cfa,
-                    sw[(origem, destino)]
-                )
+                predicado_next(cfa, sw[(origem, destino)])
             )
 
-            resultados.append(
-                verificar_smt(
-                    f"{nome}: existência",
-                    z.And(
-                        contexto,
-                        saida_esperada
-                    ),
-                    z.sat,
-                    timeout
-                )
-            )
+            testes.append((
+                f"{nome}: existência",
+                z.And(contexto, objetivo),
+                z.sat
+            ))
 
-            resultados.append(
-                verificar_smt(
-                    f"{nome}: resultado e guarda",
-                    z.And(
-                        contexto,
-                        z.Not(saida_esperada)
-                    ),
-                    z.unsat,
-                    timeout
-                )
-            )
+            testes.append((
+                f"{nome}: resultado e guarda",
+                z.And(contexto, z.Not(objetivo)),
+                z.unsat
+            ))
 
-        # 2. Complementaridade das guardas
-        for origem, destino1, destino2 in (
+        # Guardas mutuamente exclusivas e complementares.
+        for origem, a, b in (
             ("loop", "body", "stop"),
             ("body", "loop", "error")
         ):
+            testes.append((
+                f"Guardas complementares: {origem}",
+                z.Not(z.Xor(sw[(origem, a)], sw[(origem, b)])),
+                z.unsat
+            ))
 
-            resultados.append(
-                verificar_smt(
-                    f"Guardas complementares: {origem}",
-                    z.Not(z.Xor(
-                        sw[(origem, destino1)],
-                        sw[(origem, destino2)]
-                    )),
-                    z.unsat,
-                    timeout
-                )
-            )
+        # Restrições da entrada.
+        restrito = criar_cfa(4, 9, tipo)
 
-        # 3. Restrição exclusiva n < B
-        cfa_restrito = criar_cfa(4, 9, tipo)
-        n_restrito = cfa_restrito["X"][0]
-
-        resultados.append(
-            verificar_smt(
+        testes.extend([
+            (
                 "Exclusão de n = B",
-                z.And(
-                    n_restrito == 9,
-                    cfa_restrito["precondicao"]
-                ),
-                z.unsat,
-                timeout
-            )
-        )
-
-        # 4. Domínio de entrada e limite superior
-        resultados.append(
-            verificar_smt(
+                z.And(restrito["X"][0] == 9, restrito["precondicao"]),
+                z.unsat
+            ),
+            (
                 "Exclusão de n > M",
-                z.And(
-                    n == 16,
-                    cfa["precondicao"]
-                ),
-                z.unsat,
-                timeout
+                z.And(n == 16, cfa["precondicao"]),
+                z.unsat
+            ),
+            (
+                "Admissão de n = M",
+                z.And(n == 15, cfa["precondicao"]),
+                z.sat
             )
-        )
+        ])
 
-        resultados.append(
-            verificar_smt(
-                "Admissão de n = M quando B = 2**w",
-                z.And(
-                    n == cfa["M"],
-                    cfa["precondicao"]
-                ),
-                z.sat,
-                timeout
-            )
-        )
-
-        # 5. Coerência do wp para um predicado arbitrário
+        # Coerência do wp para um predicado arbitrário.
         Q = z.Function(
-            "Q_teste_" + tipo,
+            f"Q_teste_{tipo}",
             *([cfa["sort"]] * len(X)),
             z.BoolSort()
         )
 
-        Q_atual = Q(*X)
-        Q_seguinte = Q(*X_next)
-
         for local in cfa["locais"]:
-
-            resultados.append(
-                verificar_smt(
-                    f"Coerência wp: {local}",
-                    z.And(
-                        T[local],
-                        z.Xor(
-                            wp(local, Q_atual),
-                            Q_seguinte
-                        )
-                    ),
-                    z.unsat,
-                    timeout
-                )
-            )
-
-        # 6. Asserção final sem truncatura.
-        #
-        # Com w = 4, o quadrado 16 não cabe em 4 bits.
-        # A raiz inteira de 15 é, matematicamente, 3.
-        # Estes são testes da expressão da pós-condição,
-        # não afirmações sobre a acessibilidade dos estados.
-
-        resultados.append(
-            verificar_smt(
-                "Pós-condição válida: n=15, r=3",
+            testes.append((
+                f"Coerência wp: {local}",
                 z.And(
-                    n == 15,
-                    r == 3,
-                    z.Not(cfa["postcondicao"])
+                    T[local],
+                    z.Xor(cfa["wp"](local, Q(*X)), Q(*X_next))
                 ),
-                z.unsat,
-                timeout
-            )
-        )
+                z.unsat
+            ))
 
-        resultados.append(
-            verificar_smt(
-                "Pós-condição inválida: n=15, r=2",
-                z.And(
-                    n == 15,
-                    r == 2,
-                    cfa["postcondicao"]
-                ),
-                z.unsat,
-                timeout
+        # Asserção final sem truncatura.
+        Phi = cfa["postcondicao"]
+
+        testes.extend([
+            (
+                "Pós-condição válida",
+                z.And(n == 15, r == 3, z.Not(Phi)),
+                z.unsat
+            ),
+            (
+                "Pós-condição inválida",
+                z.And(n == 15, r == 2, Phi),
+                z.unsat
             )
-        )
+        ])
 
         return [
             {
-                "Tipo": tipo,
-                "w": 4,
-                **resultado
+                "Tipo": tipo, "w": 4,
+                **verificar_smt(nome, formula, esperado, timeout)
             }
-            for resultado in resultados
+            for nome, formula, esperado in testes
         ]
 
     return (testar_cfa,)
@@ -988,215 +592,872 @@ def _(
 ):
 
     # Contribuição LLM:
-    # verificação SMT das obrigações indutivas e
-    # da fidelidade à precisão original.
+    # validação das obrigações indutivas da alínea 1.
 
     def testar_invariante(w, tipo, timeout=10000):
 
-        # Todas as entradas representáveis são admissíveis.
         cfa = criar_cfa(w, 2**w, tipo)
 
-        n, r, s, t = cfa["X"]
-        _, r_next, s_next, t_next = cfa["X_next"]
+        _, r, s, t = cfa["X"]
+        _, rp, sp, tp = cfa["X_next"]
 
-        T = cfa["transicoes"]
-        sw = cfa["guardas"]
-
-        le = cfa["le"]
-        constante = cfa["constante"]
+        T, sw = cfa["transicoes"], cfa["guardas"]
+        le, constante = cfa["le"], cfa["constante"]
         M = cfa["M"]
 
         I = invariante_ciclo(cfa)
-        I_next = predicado_next(cfa, I)
+        Ip = predicado_next(cfa, I)
 
-        resultados = []
+        contexto = z.And(I, sw[("loop", "body")], T["body"])
 
-        # 1. Inicialização do invariante
-        resultados.append(
-            verificar_smt(
-                "Inicialização do invariante",
-                z.And(
-                    cfa["estado_inicial"],
-                    T["system"],
-                    predicado_next(
-                        cfa,
-                        sw[("system", "loop")]
-                    ),
-                    z.Not(I_next)
-                ),
-                z.unsat,
-                timeout
+        obrigacoes = {
+            "Inicialização do invariante": z.And(
+                cfa["estado_inicial"],
+                T["system"],
+                predicado_next(cfa, sw[("system", "loop")]),
+                z.Not(Ip)
+            ),
+            "Preservação em iteração normal": z.And(
+                contexto,
+                predicado_next(cfa, sw[("body", "loop")]),
+                z.Not(Ip)
+            ),
+            "Limites de r e t": z.And(
+                contexto,
+                z.Not(z.And(
+                    le(constante(0), rp), le(rp, constante(M)),
+                    le(constante(0), tp), le(tp, constante(M))
+                ))
             )
-        )
-
-        # 2. Preservação nos ramos de loop.
-        #
-        # Como a ação de loop é a identidade,
-        # o invariante deve manter-se em body e stop.
+        }
 
         for destino in ("body", "stop"):
-
-            resultados.append(
-                verificar_smt(
-                    f"Preservação em loop -> {destino}",
-                    z.And(
-                        I,
-                        T["loop"],
-                        predicado_next(
-                            cfa,
-                            sw[("loop", destino)]
-                        ),
-                        z.Not(I_next)
-                    ),
-                    z.unsat,
-                    timeout
-                )
+            obrigacoes[f"Preservação em loop -> {destino}"] = z.And(
+                I,
+                T["loop"],
+                predicado_next(cfa, sw[("loop", destino)]),
+                z.Not(Ip)
             )
-
-        # Contexto de execução do corpo
-        contexto_body = z.And(
-            I,
-            sw[("loop", "body")],
-            T["body"]
-        )
-
-        # 3. Preservação numa iteração sem overflow
-        resultados.append(
-            verificar_smt(
-                "Preservação após iteração normal",
-                z.And(
-                    contexto_body,
-                    predicado_next(
-                        cfa,
-                        sw[("body", "loop")]
-                    ),
-                    z.Not(I_next)
-                ),
-                z.unsat,
-                timeout
-            )
-        )
-
-        # 4. Limites de r e t, mesmo quando s sofre overflow
-        limites_rt = z.And(
-            le(constante(0), r_next),
-            le(r_next, constante(M)),
-            le(constante(0), t_next),
-            le(t_next, constante(M))
-        )
-
-        resultados.append(
-            verificar_smt(
-                "Preservação dos limites de r e t",
-                z.And(
-                    contexto_body,
-                    z.Not(limites_rt)
-                ),
-                z.unsat,
-                timeout
-            )
-        )
-
-        # 5. Ausência de truncatura na precisão auxiliar.
-        #
-        # Verificação independente do invariante:
-        # utiliza apenas o domínio original dos operandos.
 
         if tipo == "BitVec":
 
-            r_ext = z.ZeroExt(2, r)
-            s_ext = z.ZeroExt(2, s)
-            t_ext = z.ZeroExt(2, t)
-
             somas_exatas = z.And(
-                z.ZeroExt(2, r_next) == r_ext + 1,
-
-                z.ZeroExt(2, t_next) == t_ext + 2,
-
-                z.ZeroExt(2, s_next) == s_ext + t_ext + 2
+                z.ZeroExt(2, rp) == z.ZeroExt(2, r) + 1,
+                z.ZeroExt(2, tp) == z.ZeroExt(2, t) + 2,
+                z.ZeroExt(2, sp) == z.ZeroExt(2, s) + z.ZeroExt(2, t) + 2
             )
 
-            resultados.append(
-                verificar_smt(
-                    "Ausência de truncatura auxiliar",
-                    z.And(
-                        cfa["dominio_original"],
-                        T["body"],
-                        z.Not(somas_exatas)
-                    ),
-                    z.unsat,
-                    timeout
-                )
+            obrigacoes["Ausência de truncatura auxiliar"] = z.And(
+                cfa["dominio_original"],
+                T["body"],
+                z.Not(somas_exatas)
             )
 
         return [
             {
-                "Tipo": tipo,
-                "w": w,
-                **resultado
+                "Tipo": tipo, "w": w,
+                **verificar_smt(nome, formula, timeout=timeout)
             }
-            for resultado in resultados
+            for nome, formula in obrigacoes.items()
         ]
 
     return (testar_invariante,)
 
 
 @app.cell
-def _(testar_cfa, testar_invariante):
+def _():
+    mo.md(r"""
+    ### 1.4. Validação do CFA
 
-    # Contribuição LLM:
-    # execução e apresentação dos resultados reais
-    # das verificações da primeira alínea.
+    Para verificar uma implicação $P\Rightarrow Q$,
+    testamos a satisfatibilidade de $P\land\neg Q$.
+
+    O resultado `unsat` confirma a validade da implicação.
+    O resultado `sat` identifica um contraexemplo.
+    O resultado `unknown` é inconclusivo.
+
+    Verificamos as transições concretas, as guardas,
+    a coerência do wp, as obrigações indutivas e a
+    ausência de truncatura indevida.
+
+    Os testes de existência das transições evitam
+    validações trivialmente verdadeiras devido a
+    antecedentes impossíveis.
+    """)
+    return
+
+
+@app.cell
+def _():
+
+    botao_regressao = mo.ui.run_button(
+        label="Executar testes de regressão da alínea 1"
+    )
+
+    botao_regressao
+    return (botao_regressao,)
+
+
+@app.cell
+def _(botao_regressao, testar_cfa, testar_invariante):
+
+    mo.stop(not botao_regressao.value)
 
     resultados_alinea1 = [
         resultado
-        for tipo_teste in ("BitVec", "Int")
-        for resultado in testar_cfa(tipo_teste)
+        for tipo in ("BitVec", "Int")
+        for resultado in testar_cfa(tipo)
     ] + [
         resultado
-        for tipo_teste in ("BitVec", "Int")
-        for w_teste in (2, 4, 6)
-        for resultado in testar_invariante(
-            w_teste,
-            tipo_teste
-        )
+        for tipo in ("BitVec", "Int")
+        for w in (2, 4, 6)
+        for resultado in testar_invariante(w, tipo)
     ]
 
-    resumo_alinea1 = {
-        estado: sum(
-            resultado["Estado"] == estado
-            for resultado in resultados_alinea1
-        )
-        for estado in (
-            "OK",
-            "FALHOU",
-            "Inconclusivo"
-        )
-    }
+    _ok = sum(r["Estado"] == "OK" for r in resultados_alinea1)
 
     mo.vstack([
-        mo.md(r"""
-        #### Resultados obtidos
+        mo.md(f"**Testes bem-sucedidos: {_ok}/{len(resultados_alinea1)}**"),
+        mo.ui.table(resultados_alinea1, selection=None)
+    ])
 
-        A tabela apresenta os resultados efetivamente
-        devolvidos pelo solver.
-        """),
+    return (resultados_alinea1,)
 
-        mo.ui.table(
-            resultados_alinea1,
-            selection=None
-        ),
 
-        mo.md(
-            f"""
-            **Resumo da validação**
+@app.cell
+def _():
+    mo.md(r"""
+    ## 2. Sistemas de CHCs
 
-            - Total: {len(resultados_alinea1)}
-            - Bem-sucedidas: {resumo_alinea1["OK"]}
-            - Falhadas: {resumo_alinea1["FALHOU"]}
-            - Inconclusivas: {resumo_alinea1["Inconclusivo"]}
-            """
+    ### 2.1. Formulação matemática
+
+    Seguindo a metodologia do Capítulo 4, associamos
+    um predicado desconhecido a cada local do CFA.
+
+    Utilizamos a notação do enunciado, que troca as
+    letras P e Q relativamente aos materiais teóricos.
+
+    #### Orientação às pré-condições
+
+    O predicado $P_\ell$ refere-se aos dados produzidos
+    pela ação do local e estabelece condições suficientes
+    para uma continuação segura.
+
+    A inicialização é:
+
+    $$
+    Init(X)\Rightarrow wp_{\mathrm{system}}(P_{\mathrm{system}})(X)
+    $$
+
+    Para cada ramo $a\rightarrow b$:
+
+    $$
+    P_a(X)\land sw_{a,b}(X)\Rightarrow wp_b(P_b)(X)
+    $$
+
+    Utilizamos o wp do destino porque o predicado
+    $P_b$ se refere ao estado após a ação de $b$.
+
+    Por exemplo, no ramo `loop -> body`:
+
+    $$
+    P_{\mathrm{loop}}(n,r,s,t)\land s\leq n
+    \Rightarrow P_{\mathrm{body}}(n,r+1,s+t+2,t+2)
+    $$
+
+    As condições terminais são:
+
+    $$
+    P_{\mathrm{stop}}\equiv\Phi,\qquad
+    P_{\mathrm{error}}\Rightarrow\bot
+    $$
+
+    A equivalência é decomposta em duas cláusulas.
+
+    #### Orientação às pós-condições
+
+    O predicado $Q_\ell$ representa uma aproximação
+    dos estados acessíveis antes da ação do local.
+
+    A condição inicial é:
+
+    $$
+    Q_{\mathrm{system}}\equiv Init
+    $$
+
+    Para cada ramo $a\rightarrow b$:
+
+    $$
+    Q_a(X)\land T_a(X,X')\land sw_{a,b}(X')
+    \Rightarrow Q_b(X')
+    $$
+
+    Utilizamos a transição da origem e avaliamos a
+    guarda sobre os dados produzidos.
+
+    Esta relação corresponde à utilização do
+    strongest post-condition, sem necessitar de
+    implementar explicitamente esse transformador.
+
+    As condições terminais são:
+
+    $$
+    Q_{\mathrm{stop}}\land\neg\Phi\Rightarrow\bot
+    $$
+
+    $$
+    Q_{\mathrm{error}}\Rightarrow\bot
+    $$
+
+    Cada sistema possui cinco predicados e nove CHCs.
+    Todas as variáveis de estado são universalmente
+    quantificadas.
+
+    Utilizamos implicações indutivas suficientes para
+    verificar segurança e correção parcial, mantendo
+    as equivalências nas condições de fronteira.
+
+    O invariante da primeira alínea não é fornecido
+    ao Spacer.
+    """)
+    return
+
+
+@app.cell
+def _(predicado_next):
+
+    # Contribuição LLM: geração das CHCs a partir do CFA.
+
+    def chcs_pre(cfa):
+
+        X = cfa["X"]
+        wp = cfa["wp"]
+        Init, Phi = cfa["estado_inicial"], cfa["postcondicao"]
+
+        P = {
+            local: z.Function(
+                f"P_{local}", *([cfa["sort"]] * 4), z.BoolSort()
+            )
+            for local in cfa["locais"]
+        }
+
+        clausulas = {
+            "Inicialização": z.ForAll(X, z.Implies(
+                Init, wp("system", P["system"](*X))
+            ))
+        }
+
+        for (a, b), guarda in cfa["guardas"].items():
+            clausulas[f"{a} -> {b}"] = z.ForAll(X, z.Implies(
+                z.And(P[a](*X), guarda),
+                wp(b, P[b](*X))
+            ))
+
+        clausulas.update({
+            "stop: correção": z.ForAll(X, z.Implies(
+                z.And(P["stop"](*X), z.Not(Phi)), False
+            )),
+            "stop: fronteira": z.ForAll(X, z.Implies(
+                Phi, P["stop"](*X)
+            )),
+            "error: segurança": z.ForAll(X, z.Implies(
+                P["error"](*X), False
+            ))
+        })
+
+        return {
+            "orientacao": "Pré",
+            "cfa": cfa,
+            "predicados": P,
+            "clausulas": clausulas
+        }
+
+
+    def chcs_pos(cfa):
+
+        X, X_next = cfa["X"], cfa["X_next"]
+        Init, Phi = cfa["estado_inicial"], cfa["postcondicao"]
+        T = cfa["transicoes"]
+
+        Q = {
+            local: z.Function(
+                f"Q_{local}", *([cfa["sort"]] * 4), z.BoolSort()
+            )
+            for local in cfa["locais"]
+        }
+
+        clausulas = {
+            "Inicialização": z.ForAll(X, z.Implies(
+                Init, Q["system"](*X)
+            )),
+            "system: fronteira": z.ForAll(X, z.Implies(
+                z.And(Q["system"](*X), z.Not(Init)), False
+            ))
+        }
+
+        for (a, b), guarda in cfa["guardas"].items():
+            clausulas[f"{a} -> {b}"] = z.ForAll(
+                X + X_next,
+                z.Implies(
+                    z.And(
+                        Q[a](*X),
+                        T[a],
+                        predicado_next(cfa, guarda)
+                    ),
+                    Q[b](*X_next)
+                )
+            )
+
+        clausulas.update({
+            "stop: correção": z.ForAll(X, z.Implies(
+                z.And(Q["stop"](*X), z.Not(Phi)), False
+            )),
+            "error: segurança": z.ForAll(X, z.Implies(
+                Q["error"](*X), False
+            ))
+        })
+
+        return {
+            "orientacao": "Pós",
+            "cfa": cfa,
+            "predicados": Q,
+            "clausulas": clausulas
+        }
+
+    return (chcs_pre, chcs_pos)
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ### 2.2. Resolução com Spacer
+
+    Utilizamos `SolverFor("HORN")`.
+
+    - `sat`: existe uma interpretação dos predicados
+      que satisfaz todas as CHCs;
+    - `unsat`: não existe uma interpretação que satisfaça
+      as obrigações de segurança e correção;
+    - `unknown`: a resolução é inconclusiva.
+
+    Um modelo encontrado será validado através de
+    consultas SMT independentes.
+
+    Nos casos `unsat`, procuramos um contraexemplo
+    concreto entre um número limitado de entradas.
+    Esta pesquisa não constitui uma determinação
+    de $B_{\max}$.
+
+    Nenhum dos sistemas demonstra a terminação.
+    """)
+    return
+
+
+@app.cell
+def _():
+
+    # Contribuição LLM: execução concreta do programa.
+    # Reutilizável na validação exaustiva da alínea 3.
+
+    def executar_programa(n, w):
+
+        M = 2**w - 1
+
+        if not 0 <= n <= M:
+            raise ValueError("Entrada fora do domínio.")
+
+        r, s, t = 0, 1, 1
+
+        traco = [
+            ("system", n, 0, 0, 0),
+            ("loop", n, r, s, t)
+        ]
+
+        while s <= n:
+
+            traco.append(("body", n, r, s, t))
+
+            r, t = r + 1, t + 2
+            s = s + t
+
+            if s > M:
+                traco.append(("error", n, r, s, t))
+                return "overflow", r, traco
+
+            traco.append(("loop", n, r, s, t))
+
+        traco.append(("stop", n, r, s, t))
+
+        if not r * r <= n < (r + 1) * (r + 1):
+            return "asserção", r, traco
+
+        return "stop", r, traco
+
+
+    def procurar_contraexemplo(cfa, max_entradas=256):
+
+        for n in range(min(cfa["B"], max_entradas)):
+            estado, _, traco = executar_programa(n, cfa["w"])
+
+            if estado != "stop":
+                return {"n": n, "motivo": estado, "traco": traco}
+
+        return None
+
+    return (executar_programa, procurar_contraexemplo)
+
+
+@app.cell
+def _(procurar_contraexemplo):
+
+    # Contribuição LLM: resolução das CHCs com Spacer.
+
+    def spacer(chcs, timeout=10000):
+
+        resultado = {
+            "estado": None,
+            "modelo": None,
+            "tempo": None,
+            "motivo": "",
+            "contraexemplo": None,
+            "timeout_ms": timeout
+        }
+
+        try:
+            solver = z.SolverFor("HORN")
+            solver.set(timeout=timeout)
+            solver.add(list(chcs["clausulas"].values()))
+
+            inicio = perf_counter()
+            try:
+                estado = solver.check()
+            finally:
+                resultado["tempo"] = perf_counter() - inicio
+
+            resultado["estado"] = str(estado)
+
+            if estado == z.sat:
+                try:
+                    resultado["modelo"] = solver.model()
+                except z.Z3Exception as erro:
+                    resultado["motivo"] = str(erro)
+
+            elif estado == z.unsat:
+                resultado["contraexemplo"] = procurar_contraexemplo(
+                    chcs["cfa"]
+                )
+
+                if resultado["contraexemplo"] is None:
+                    resultado["motivo"] = "Sem contraexemplo na pesquisa limitada."
+
+            elif estado == z.unknown:
+                resultado["motivo"] = solver.reason_unknown()
+
+        except z.Z3Exception as erro:
+            resultado["estado"] = "erro"
+            resultado["motivo"] = str(erro)
+
+        return resultado
+
+    return (spacer,)
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ### 2.3. Validação independente dos modelos
+
+    Seja $\mathcal M$ o modelo devolvido pelo Spacer
+    e $C_i$ uma cláusula.
+
+    Para cada cláusula verificamos:
+
+    $$
+    SAT(\neg C_i[\mathcal M])=unsat
+    $$
+
+    Extraímos as interpretações dos predicados utilizando
+    argumentos simbólicos novos. Abrimos a quantificação
+    universal das cláusulas e substituímos as aplicações
+    dos predicados pelas expressões correspondentes.
+
+    A substituição respeita os argumentos efetivos de
+    cada aplicação.
+
+    Por exemplo, se $P(a,b,c,d)=a\geq b$, então:
+
+    $$
+    P(n,r+1,s+t+2,t+2)\equiv n\geq r+1
+    $$
+
+    Não utilizamos model completion, nem permitimos
+    predicados desconhecidos residuais na fórmula
+    submetida ao solver.
+
+    O certificado é validado apenas quando todas
+    as cláusulas forem confirmadas como válidas.
+
+    Uma interpretação que não consiga ser expandida
+    pela implementação, ou uma consulta `unknown`,
+    origina uma validação inconclusiva.
+    """)
+    return
+
+
+@app.cell
+def _(verificar_smt):
+
+    # Contribuição LLM:
+    # expansão das interpretações e validação independente.
+
+    def simbolos_validos(expr, permitidos):
+
+        if not z.is_app(expr):
+            return False
+
+        if expr.decl().kind() == z.Z3_OP_UNINTERPRETED:
+            return any(z.eq(expr, v) for v in permitidos)
+
+        return all(
+            simbolos_validos(filho, permitidos)
+            for filho in expr.children()
         )
+
+
+    def validar_modelo(chcs, modelo, timeout=10000):
+
+        inicio = perf_counter()
+        interpretacoes = {}
+        assercoes = {}
+        erros = {}
+        resultados = []
+
+        X = chcs["cfa"]["X"]
+
+        # 1. Extrair cada interpretação com argumentos arbitrários.
+        for local, predicado in chcs["predicados"].items():
+
+            args = tuple(
+                z.FreshConst(predicado.domain(i))
+                for i in range(predicado.arity())
+            )
+
+            try:
+                expr = z.simplify(
+                    modelo.eval(predicado(*args), model_completion=False)
+                )
+
+                if not simbolos_validos(expr, args):
+                    raise ValueError("Interpretação incompleta.")
+
+                interpretacoes[predicado] = (args, expr)
+                assercoes[local] = z.substitute(expr, *zip(args, X))
+
+            except (z.Z3Exception, ValueError, AttributeError) as erro:
+                erros[local] = str(erro)
+
+        # 2. Substituir as aplicações dos predicados numa fórmula.
+        def expandir(expr):
+
+            if not z.is_app(expr):
+                raise ValueError("Expressão não suportada.")
+
+            declaracao = expr.decl()
+
+            if declaracao in interpretacoes:
+                args, corpo = interpretacoes[declaracao]
+                return z.substitute(corpo, *zip(args, expr.children()))
+
+            if expr.num_args() == 0:
+                return expr
+
+            return declaracao(*[
+                expandir(filho) for filho in expr.children()
+            ])
+
+        # 3. Validar cada cláusula separadamente.
+        for nome, clausula in chcs["clausulas"].items():
+
+            try:
+                livres = tuple(
+                    z.FreshConst(clausula.var_sort(i))
+                    for i in range(clausula.num_vars())
+                )
+
+                # Var(0) corresponde à última variável ligada.
+                formula = z.substitute_vars(
+                    clausula.body(), *reversed(livres)
+                )
+
+                formula = expandir(formula)
+
+                if not simbolos_validos(formula, livres):
+                    raise ValueError("Símbolos não substituídos na cláusula.")
+
+                resultado = verificar_smt(
+                    nome, z.Not(formula), z.unsat, timeout
+                )
+
+            except (z.Z3Exception, ValueError) as erro:
+                resultado = {
+                    "Teste": nome,
+                    "Esperado": "unsat",
+                    "Obtido": "—",
+                    "Estado": "Inconclusivo",
+                    "Detalhe": str(erro)
+                }
+
+            resultados.append(resultado)
+
+        if any(r["Estado"] == "FALHOU" for r in resultados):
+            estado = "Inválido"
+
+        elif (
+            not erros
+            and len(assercoes) == len(chcs["predicados"])
+            and all(r["Estado"] == "OK" for r in resultados)
+        ):
+            estado = "Validado"
+
+        else:
+            estado = "Inconclusivo"
+
+        return {
+            "estado": estado,
+            "assercoes": assercoes,
+            "clausulas": resultados,
+            "erros_extracao": erros,
+            "tempo": perf_counter() - inicio
+        }
+
+    return (validar_modelo,)
+
+
+@app.cell
+def _(
+    criar_cfa,
+    chcs_pre,
+    chcs_pos,
+    spacer,
+    validar_modelo
+):
+
+    # Contribuição LLM:
+    # execução de uma configuração, comum aos testes
+    # e às experiências de desempenho.
+
+    def executar_caso(w, B, tipo, orientacao, timeout=10000):
+
+        cfa = criar_cfa(w, B, tipo)
+
+        geradores = {"Pré": chcs_pre, "Pós": chcs_pos}
+        inicio = perf_counter()
+        sistema = geradores[orientacao](cfa)
+        tempo_geracao = perf_counter() - inicio
+
+        resolucao = spacer(sistema, timeout)
+        validacao = None
+
+        if resolucao["modelo"] is not None:
+            validacao = validar_modelo(
+                sistema, resolucao["modelo"], timeout
+            )
+
+        return {
+            "w": w,
+            "B": B,
+            "tipo": tipo,
+            "orientacao": orientacao,
+            "sistema": sistema,
+            "resolucao": resolucao,
+            "validacao": validacao,
+            "tempo_geracao": tempo_geracao
+        }
+
+
+    def linha_resultado(caso):
+
+        r, v = caso["resolucao"], caso["validacao"]
+        ce = r["contraexemplo"]
+
+        return {
+            "w": caso["w"],
+            "B": caso["B"],
+            "Tipo": caso["tipo"],
+            "Orientação": caso["orientacao"],
+            "Estado": r["estado"],
+            "Modelo obtido": r["modelo"] is not None,
+            "Validação": v["estado"] if v else "—",
+            "Geração (s)": round(caso["tempo_geracao"], 6),
+            "Resolução (s)": round(r["tempo"], 6) if r["tempo"] is not None else None,
+            "Validação (s)": round(v["tempo"], 6) if v else None,
+            "Timeout (ms)": r["timeout_ms"],
+            "Contraexemplo n": ce["n"] if ce else None,
+            "Motivo": r["motivo"]
+        }
+
+    return (executar_caso, linha_resultado)
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ### 2.4. Testes essenciais
+
+    Consideramos duas configurações de pequena dimensão:
+
+    | w | B | Resultado esperado |
+    |---|---|---|
+    | 4 | 4 | sat |
+    | 4 | 16 | unsat |
+
+    A segunda admite a entrada $n=9$, cuja execução
+    provoca overflow na soma $9+7=16$.
+
+    Testamos ambas as teorias e orientações, verificando
+    a estrutura das CHCs, o resultado do Spacer e a
+    validação independente dos modelos obtidos.
+
+    Estes resultados esperados não constituem medições.
+    """)
+    return
+
+
+@app.cell
+def _():
+
+    botao_testes_alinea2 = mo.ui.run_button(
+        label="Executar testes essenciais da alínea 2"
+    )
+
+    botao_testes_alinea2
+    return (botao_testes_alinea2,)
+
+
+@app.cell
+def _(
+    botao_testes_alinea2,
+    executar_caso,
+    linha_resultado
+):
+
+    mo.stop(not botao_testes_alinea2.value)
+
+    casos_essenciais = [
+        executar_caso(4, B, tipo, orientacao)
+        for B in (4, 16)
+        for tipo in ("BitVec", "Int")
+        for orientacao in ("Pré", "Pós")
+    ]
+
+    _linhas = []
+
+    for _caso in casos_essenciais:
+
+        _linha = linha_resultado(_caso)
+        _esperado = "sat" if _caso["B"] == 4 else "unsat"
+
+        _estrutura = (
+            len(_caso["sistema"]["clausulas"]) == 9
+            and len(_caso["sistema"]["predicados"]) == 5
+        )
+
+        if not _estrutura or _linha["Estado"] == "erro":
+            _teste = "FALHOU"
+
+        elif _linha["Estado"] == "unknown":
+            _teste = "Inconclusivo"
+
+        elif _linha["Estado"] != _esperado:
+            _teste = "FALHOU"
+
+        elif _esperado == "sat":
+            _teste = {
+                "Validado": "OK",
+                "Inválido": "FALHOU"
+            }.get(_linha["Validação"], "Inconclusivo")
+
+        else:
+            _teste = (
+                "OK" if _linha["Contraexemplo n"] is not None
+                else "Inconclusivo"
+            )
+
+        _linhas.append({
+            **_linha,
+            "Esperado": _esperado,
+            "Teste": _teste
+        })
+
+    mo.ui.table(_linhas, selection=None)
+    return (casos_essenciais,)
+
+
+@app.cell
+def _(casos_essenciais):
+
+    # Contribuição LLM: apresentação dos resultados detalhados.
+    # Uma tabela de asserções, uma de validação e uma de traços.
+
+    _assercoes = []
+    _validacoes = []
+    _tracos = []
+
+    for _caso in casos_essenciais:
+
+        _id = (
+            f"B={_caso['B']} | {_caso['tipo']} | {_caso['orientacao']}"
+        )
+
+        _v = _caso["validacao"]
+        _ce = _caso["resolucao"]["contraexemplo"]
+
+        if _v:
+            _assercoes.extend([
+                {"Caso": _id, "Local": local, "Asserção": str(expr)}
+                for local, expr in _v["assercoes"].items()
+            ])
+
+            _validacoes.extend([
+                {"Caso": _id, **resultado}
+                for resultado in _v["clausulas"]
+            ])
+
+            _validacoes.extend([
+                {
+                    "Caso": _id,
+                    "Teste": f"Extração: {local}",
+                    "Estado": "Inconclusivo",
+                    "Detalhe": erro
+                }
+                for local, erro in _v["erros_extracao"].items()
+            ])
+
+        if _ce:
+            _tracos.extend([
+                {
+                    "Caso": _id,
+                    "Passo": i,
+                    "Local": local,
+                    "n": n, "r": r, "s": s, "t": t
+                }
+                for i, (local, n, r, s, t) in enumerate(_ce["traco"])
+            ])
+
+    mo.vstack([
+        mo.md("#### Asserções encontradas"),
+        mo.ui.table(_assercoes, selection=None) if _assercoes
+        else mo.md("Sem asserções disponíveis."),
+
+        mo.md("#### Validação independente das CHCs"),
+        mo.ui.table(_validacoes, selection=None) if _validacoes
+        else mo.md("Sem modelos para validar."),
+
+        mo.md("#### Contraexemplos por execução concreta"),
+        mo.ui.table(_tracos, selection=None) if _tracos
+        else mo.md("Sem contraexemplos disponíveis."),
+
+        mo.md("A validação formal dos traços será realizada na alínea 3.")
     ])
 
     return
@@ -1205,43 +1466,227 @@ def _(testar_cfa, testar_invariante):
 @app.cell
 def _():
     mo.md(r"""
-    ### 1.5. Validações a realizar nas restantes alíneas
+    ### 2.5. Experiências de desempenho
 
-    O CFA será reutilizado nas verificações seguintes,
-    conforme os requisitos do enunciado.
+    Consideramos as precisões:
 
-    Mantêm-se obrigatórias:
+    $$
+    w\in\{2,4,6,8\}
+    $$
 
-    - A execução direta do programa para todas as
-      entradas representáveis com w pequeno;
-    - A comparação dos resultados sem overflow
-      com `math.isqrt(n)`;
-    - A confirmação do menor valor de n que provoca
-      overflow relativamente a `B_max(w)`;
-    - A validação de cada CHC através do modelo
-      devolvido pelo Spacer;
-    - A validação do traço concreto de erro,
-      verificando todas as guardas e transições;
-    - A prova de terminação.
+    Para cada precisão, utilizamos os limites:
 
-    Estas validações serão implementadas nas
-    alíneas correspondentes.
+    $$
+    B\in\{2^{w-2},2^w\}
+    $$
 
-    ### Contribuição da LLM
+    Estes valores são escolhas experimentais,
+    não correspondendo à determinação de $B_{\max}$.
 
-    A ferramenta LLM colaborou na formulação matemática,
-    implementação do CFA, representação do overflow,
-    construção dos transformadores wp e elaboração
-    das verificações SMT.
+    Comparamos BitVec e Int nas duas orientações,
+    utilizando um timeout de 10 segundos por consulta
+    ao Spacer e por validação individual de uma CHC.
+
+    O tempo de resolução mede apenas `solver.check()`.
+    A geração das cláusulas e a validação são medidas
+    separadamente.
+
+    Cada consulta utiliza um solver novo, com os
+    restantes parâmetros por omissão.
+
+    A exploração inicial contém 32 configurações.
+    Quando são pedidas três repetições, estas são
+    realizadas apenas nas configurações decididas
+    durante a exploração inicial.
+
+    A mediana é calculada quando as três repetições
+    concordam com o resultado inicial.
+
+    Em BitVec, o aumento da precisão pode dificultar
+    as operações sobre vetores de bits. Em Int,
+    a pós-condição contém aritmética não linear.
+
+    Registamos os resultados `unknown` e as suas
+    razões, sem interpretar um timeout como uma
+    impossibilidade de resolução.
+    """)
+    return
+
+
+@app.cell
+def _():
+
+    mo.md(
+        f"""
+        #### Ambiente experimental
+
+        - Python: {platform.python_version()}
+        - Marimo: {version("marimo")}
+        - Z3: {z.get_full_version()}
+        - Sistema: {platform.platform()}
+        - Processador: {platform.processor() or "Não identificado"}
+        - Arquitetura: {platform.machine()}
+        - Timeout: 10000 ms
+        """
+    )
+    return
+
+
+@app.cell
+def _():
+
+    repetir_experiencias = mo.ui.checkbox(
+        value=False,
+        label="Efetuar três repetições adicionais"
+    )
+
+    botao_experiencias = mo.ui.run_button(
+        label="Executar experiências de desempenho"
+    )
+
+    mo.vstack([repetir_experiencias, botao_experiencias])
+
+    return (repetir_experiencias, botao_experiencias)
+
+
+@app.cell
+def _(
+    executar_caso,
+    linha_resultado,
+    repetir_experiencias,
+    botao_experiencias
+):
+
+    # Contribuição LLM:
+    # exploração experimental e repetições opcionais.
+    # Apenas executadas mediante pedido.
+
+    mo.stop(not botao_experiencias.value)
+
+    resultados_desempenho = []
+
+    for _w in (2, 4, 6, 8):
+        for _B in (2**(_w - 2), 2**_w):
+            for _tipo in ("BitVec", "Int"):
+                for _orientacao in ("Pré", "Pós"):
+
+                    _caso = executar_caso(
+                        _w, _B, _tipo, _orientacao
+                    )
+
+                    _linha = linha_resultado(_caso)
+                    _linha["Repetições"] = 0
+                    _linha["Estados das repetições"] = ""
+                    _linha["Tempos das repetições (s)"] = ""
+                    _linha["Mediana (s)"] = None
+                    _linha["Validação das repetições"] = ""
+                    _linha["Diagnósticos das repetições"] = ""
+
+                    if (
+                        repetir_experiencias.value
+                        and _linha["Estado"] in ("sat", "unsat")
+                    ):
+
+                        _reps = [
+                            linha_resultado(executar_caso(
+                                _w, _B, _tipo, _orientacao
+                            ))
+                            for _ in range(3)
+                        ]
+
+                        _estados = [r["Estado"] for r in _reps]
+                        _tempos = [r["Resolução (s)"] for r in _reps]
+
+                        _linha["Repetições"] = len(_reps)
+                        _linha["Estados das repetições"] = str(_estados)
+                        _linha["Tempos das repetições (s)"] = str(_tempos)
+
+                        _linha["Validação das repetições"] = str([
+                            r["Validação"] for r in _reps
+                        ])
+
+                        _linha["Diagnósticos das repetições"] = "; ".join(
+                            f"{i + 1}: {r['Motivo']}"
+                            for i, r in enumerate(_reps)
+                            if r["Motivo"]
+                        )
+
+                        if (
+                            all(e == _linha["Estado"] for e in _estados)
+                            and all(t is not None for t in _tempos)
+                        ):
+                            _linha["Mediana (s)"] = median(_tempos)
+
+                    resultados_desempenho.append(_linha)
+
+    mo.ui.table(resultados_desempenho, selection=None)
+    return (resultados_desempenho,)
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ### 2.6. Análise dos resultados
+
+    A preencher após a execução das experiências.
+
+    A análise deve distinguir os estados do Spacer,
+    a validação independente dos certificados e
+    os limites computacionais observados.
+
+    Não foi fornecido ao Spacer o invariante matemático
+    da primeira alínea, nem foi simplificada a
+    pós-condição original.
+    """)
+    return
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ## Validações pendentes
+
+    Nas restantes alíneas será necessário:
+
+    - Determinar e justificar $B_{\max}(w)$;
+    - Provar a segurança para $B_{\max}$ e a insegurança
+      para $B_{\max}+1$;
+    - Executar o programa para todas as entradas
+      representáveis com precisões pequenas;
+    - Comparar os resultados sem overflow com `math.isqrt`;
+    - Confirmar a primeira entrada que provoca overflow;
+    - Validar formalmente os traços de erro contra o CFA;
+    - Demonstrar a terminação.
+
+    ## Contribuição da LLM
+
+    | Alínea | Contribuição |
+    |---|---|
+    | 1 | Formulação e construção do CFA, invariantes e testes SMT. |
+    | 2 | Formulação das CHCs, Spacer, validação dos modelos e experimentação. |
+
+    As componentes de código elaboradas com a LLM
+    estão identificadas por comentários.
 
     As decisões de modelação foram discutidas com
-    os elementos do grupo antes da implementação.
+    os elementos do grupo.
 
-    As componentes de código elaboradas com a
-    colaboração da LLM estão identificadas por comentários.
+    A versão 0.1 foi executada pelo grupo, que confirmou
+    o sucesso dos testes da primeira alínea.
 
-    A ligação para o diálogo será incluída no
-    relatório final.
+    A versão 0.2.1 resulta de uma simplificação da
+    implementação, cuja validação deverá ser efetuada
+    antes de avançar para a terceira alínea.
+
+    A ligação para o diálogo será incluída no relatório.
+
+    ## Histórico de versões
+
+    | Versão | Alterações |
+    |---|---|
+    | 0.1 | CFA e validação. |
+    | 0.2 | CHCs, Spacer e experiências. |
+    | 0.2.1 | Simplificação da infraestrutura, reutilização dos testes e apresentação consolidada. |
     """)
     return
 
