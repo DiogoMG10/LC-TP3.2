@@ -463,7 +463,7 @@ def _(
     # testes de regressão da alínea 1, reorganizados
     # sem eliminar as propriedades anteriormente verificadas.
 
-    def testar_cfa(tipo, timeout=5000):
+    def validar_cfa(tipo, timeout=5000):
 
         cfa = criar_cfa(4, 16, tipo)
 
@@ -580,7 +580,7 @@ def _(
             for nome, formula, esperado in testes
         ]
 
-    return (testar_cfa,)
+    return (validar_cfa,)
 
 
 @app.cell
@@ -594,7 +594,7 @@ def _(
     # Contribuição LLM:
     # validação das obrigações indutivas da alínea 1.
 
-    def testar_invariante(w, tipo, timeout=10000):
+    def validar_invariante(w, tipo, timeout=10000):
 
         cfa = criar_cfa(w, 2**w, tipo)
 
@@ -661,7 +661,7 @@ def _(
             for nome, formula in obrigacoes.items()
         ]
 
-    return (testar_invariante,)
+    return (validar_invariante,)
 
 
 @app.cell
@@ -699,19 +699,19 @@ def _():
 
 
 @app.cell
-def _(botao_regressao, testar_cfa, testar_invariante):
+def _(botao_regressao, validar_cfa, validar_invariante):
 
     mo.stop(not botao_regressao.value)
 
     resultados_alinea1 = [
         resultado
         for tipo in ("BitVec", "Int")
-        for resultado in testar_cfa(tipo)
+        for resultado in validar_cfa(tipo)
     ] + [
         resultado
         for tipo in ("BitVec", "Int")
         for w in (2, 4, 6)
-        for resultado in testar_invariante(w, tipo)
+        for resultado in validar_invariante(w, tipo)
     ]
 
     _ok = sum(r["Estado"] == "OK" for r in resultados_alinea1)
