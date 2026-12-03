@@ -1,10 +1,11 @@
+
 # /// script
 # dependencies = ["marimo", "z3-solver"]
 # requires-python = ">=3.14"
 # ///
 
 # TP3 — Exercício 2
-# Versão 0.2.1 — CFA e CHCs
+# Versão 0.3 — CFA, CHCs e limite de segurança.
 
 import marimo
 
@@ -19,6 +20,7 @@ with app.setup:
     from time import perf_counter
     from statistics import median
     from importlib.metadata import version
+    from math import isqrt
 
 
 @app.cell
@@ -420,7 +422,6 @@ def _():
 def _():
 
     # Contribuição LLM: mecanismo comum de validação SMT.
-    # Reutilizado nas duas primeiras alíneas.
 
     def verificar_smt(nome, formula, esperado=z.unsat, timeout=10000):
 
@@ -459,9 +460,8 @@ def _(
     verificar_smt
 ):
 
-    # Contribuição LLM:
-    # testes de regressão da alínea 1, reorganizados
-    # sem eliminar as propriedades anteriormente verificadas.
+    # Contribuição LLM: testes de regressão da alínea 1.
+    # Nome atualizado pelos elementos do grupo.
 
     def validar_cfa(tipo, timeout=5000):
 
@@ -591,12 +591,14 @@ def _(
     verificar_smt
 ):
 
-    # Contribuição LLM:
-    # validação das obrigações indutivas da alínea 1.
+    # Contribuição LLM: validação das obrigações indutivas.
+    # v0.3: parâmetro B opcional, para reutilização na alínea 3.
 
-    def validar_invariante(w, tipo, timeout=10000):
+    def validar_invariante(w, tipo, timeout=10000, B=None):
 
-        cfa = criar_cfa(w, 2**w, tipo)
+        cfa = criar_cfa(
+            w, 2**w if B is None else B, tipo
+        )
 
         _, r, s, t = cfa["X"]
         _, rp, sp, tp = cfa["X_next"]
@@ -957,7 +959,7 @@ def _():
 def _():
 
     # Contribuição LLM: execução concreta do programa.
-    # Reutilizável na validação exaustiva da alínea 3.
+    # Reutilizada na validação exaustiva da alínea 3.
 
     def executar_programa(n, w):
 
@@ -1396,8 +1398,7 @@ def _(
 @app.cell
 def _(casos_essenciais):
 
-    # Contribuição LLM: apresentação dos resultados detalhados.
-    # Uma tabela de asserções, uma de validação e uma de traços.
+    # Contribuição LLM: apresentação dos certificados e traços.
 
     _assercoes = []
     _validacoes = []
@@ -1457,7 +1458,7 @@ def _(casos_essenciais):
         mo.ui.table(_tracos, selection=None) if _tracos
         else mo.md("Sem contraexemplos disponíveis."),
 
-        mo.md("A validação formal dos traços será realizada na alínea 3.")
+        mo.md("A validação formal dos traços é realizada na alínea 3.")
     ])
 
     return
@@ -1559,7 +1560,6 @@ def _(
 
     # Contribuição LLM:
     # exploração experimental e repetições opcionais.
-    # Apenas executadas mediante pedido.
 
     mo.stop(not botao_experiencias.value)
 
@@ -1628,8 +1628,6 @@ def _():
     mo.md(r"""
     ### 2.6. Análise dos resultados
 
-    A preencher após a execução das experiências.
-
     A análise deve distinguir os estados do Spacer,
     a validação independente dos certificados e
     os limites computacionais observados.
@@ -1637,6 +1635,9 @@ def _():
     Não foi fornecido ao Spacer o invariante matemático
     da primeira alínea, nem foi simplificada a
     pós-condição original.
+
+    As conclusões experimentais devem basear-se nas
+    medições efetivamente obtidas.
     """)
     return
 
@@ -1644,19 +1645,563 @@ def _():
 @app.cell
 def _():
     mo.md(r"""
-    ## Validações pendentes
+    ## 3. Limite máximo de segurança
 
-    Nas restantes alíneas será necessário:
+    ### 3.1. Dedução de B_max
 
-    - Determinar e justificar $B_{\max}(w)$;
-    - Provar a segurança para $B_{\max}$ e a insegurança
-      para $B_{\max}+1$;
-    - Executar o programa para todas as entradas
-      representáveis com precisões pequenas;
-    - Comparar os resultados sem overflow com `math.isqrt`;
-    - Confirmar a primeira entrada que provoca overflow;
-    - Validar formalmente os traços de erro contra o CFA;
-    - Demonstrar a terminação.
+    Seja $k=2^{w/2}$. Como $w$ é par:
+
+    $$
+    M=2^w-1=k^2-1
+    $$
+
+    Pelo invariante da primeira alínea, a variável $s$
+    percorre os quadrados perfeitos, satisfazendo:
+
+    $$
+    s=(r+1)^2
+    $$
+
+    O maior quadrado perfeito representável é $(k-1)^2$.
+    O quadrado seguinte, $k^2$, excede $M$.
+
+    Como o corpo é executado quando $s\leq n$,
+    a primeira entrada que provoca overflow é:
+
+    $$
+    n_{\mathrm{overflow}}=(k-1)^2
+    $$
+
+    A pré-condição utiliza um limite exclusivo $n<B$.
+    Assim:
+
+    $$
+    \boxed{B_{\max}(w)=(2^{w/2}-1)^2}
+    $$
+
+    A maior entrada individual segura é $B_{\max}(w)-1$.
+
+    #### Segurança para B = B_max
+
+    Num estado acessível à entrada de `body`:
+
+    $$
+    (r+1)^2=s\leq n<(k-1)^2
+    $$
+
+    Como as variáveis são inteiras não negativas:
+
+    $$
+    r+2\leq k-1
+    $$
+
+    Logo:
+
+    $$
+    s'=(r+2)^2\leq(k-1)^2\leq M
+    $$
+
+    Portanto, a guarda do ramo para `error` é falsa.
+
+    #### Insegurança para B = B_max + 1
+
+    A entrada $n=(k-1)^2$ passa a ser admissível.
+
+    O programa alcança, sem overflow, o estado:
+
+    $$
+    r=k-2,\quad s=(k-1)^2,\quad t=2k-3
+    $$
+
+    Como $s=n$, executa mais uma iteração:
+
+    $$
+    r'=k-1,\qquad t'=2k-1
+    $$
+
+    $$
+    s'=(k-1)^2+2k-1=k^2=M+1
+    $$
+
+    O local `error` é alcançado. O mesmo contraexemplo
+    permanece admissível para qualquer B superior,
+    demonstrando a maximalidade do limite obtido.
+    """)
+    return
+
+
+@app.cell
+def _(executar_programa):
+
+    # Contribuição LLM:
+    # fórmula do limite e validação exaustiva das entradas.
+
+    def B_max(w):
+
+        if type(w) is not int or w < 2 or w % 2:
+            raise ValueError("w deve ser positivo e par.")
+
+        return (2**(w // 2) - 1)**2
+
+
+    def validar_exaustivamente(w):
+
+        inicio = perf_counter()
+        limite = B_max(w)
+
+        seguros = 0
+        overflows = 0
+        primeiro_overflow = None
+        falhas = []
+
+        for n in range(2**w):
+
+            estado, r, _ = executar_programa(n, w)
+
+            if estado == "overflow":
+                overflows += 1
+
+                if primeiro_overflow is None:
+                    primeiro_overflow = n
+
+            elif estado == "stop":
+                seguros += 1
+
+            # Qualquer execução sem overflow deve produzir
+            # a raiz quadrada inteira correta.
+            if estado != "overflow":
+                if estado != "stop" or r != isqrt(n):
+                    falhas.append((n, "Resultado incorreto"))
+
+            # Confirmar toda a fronteira de segurança.
+            if (estado == "overflow") != (n >= limite):
+                falhas.append((n, "Overflow inesperado ou ausente"))
+
+        return {
+            "w": w,
+            "B_max": limite,
+            "Entradas": 2**w,
+            "Seguras": seguros,
+            "Overflows": overflows,
+            "Primeiro overflow": primeiro_overflow,
+            "Falhas": len(falhas),
+            "Detalhe": str(falhas[:5]),
+            "Estado": (
+                "OK"
+                if not falhas and primeiro_overflow == limite
+                else "FALHOU"
+            ),
+            "Tempo (s)": round(perf_counter() - inicio, 6)
+        }
+
+    return (B_max, validar_exaustivamente)
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ### 3.2. Verificação formal do limite
+
+    Reutilizamos as CHCs da segunda alínea com
+    $B=B_{\max}$ e $B=B_{\max}+1$.
+
+    Esperamos, respetivamente, `sat` e `unsat`.
+
+    A configuração inicial escolhida é BitVec com
+    orientação às pós-condições, evitando a aritmética
+    inteira não linear. Esta escolha é provisória até
+    ser confrontada com as medições da segunda alínea.
+
+    Quando o caso seguro não dispõe de um certificado
+    validado pelo Spacer, recorremos à verificação de
+    invariantes do Capítulo 4.
+
+    Além da inicialização e preservação do invariante
+    $I_B$, verificamos a insatisfatibilidade de:
+
+    $$
+    I_B(X)\land s\leq n\land T_{\mathrm{body}}(X,X')
+    \land sw_{\mathrm{body,error}}(X')
+    $$
+
+    Esta fórmula representa uma iteração que parte de
+    um estado abrangido pelo invariante e provoca overflow.
+
+    Verificamos também a correção parcial:
+
+    $$
+    I_B(X)\land s>n\land\neg\Phi(X)
+    $$
+
+    Se todas as obrigações forem válidas, obtemos uma
+    prova indutiva de segurança e correção parcial.
+
+    No caso inseguro, executamos diretamente a entrada
+    crítica $n=B_{\max}(w)$ e validamos o traço.
+
+    Para cada passo $(a,X_i)\rightarrow(b,X_{i+1})$:
+
+    $$
+    X=X_i\land X'=X_{i+1}\land
+    T_a(X,X')\land sw_{a,b}(X')
+    $$
+
+    A consulta deve ser satisfazível.
+
+    Verificamos ainda o estado inicial, a existência
+    dos ramos, a representabilidade dos valores concretos
+    e a chegada ao local `error`.
+
+    Um traço válido até `error` contradiz as cláusulas
+    de segurança, demonstrando que o sistema de CHCs
+    não pode ter modelo, mesmo que o Spacer devolva
+    `unknown`.
+
+    Distinguimos sempre o resultado computacional do
+    Spacer da prova alternativa obtida.
+    """)
+    return
+
+
+@app.cell
+def _(
+    estado_concreto,
+    predicado_next,
+    verificar_smt,
+    invariante_ciclo,
+    validar_invariante
+):
+
+    # Contribuição LLM:
+    # validação formal do contraexemplo e prova indutiva.
+
+    def validar_traco(cfa, traco, timeout=10000):
+
+        if not traco or traco[0][0] != "system":
+            return "Inválido", "Local inicial incorreto."
+
+        if traco[-1][0] != "error":
+            return "Inválido", "O traço não termina em error."
+
+        X, X_next = cfa["X"], cfa["X_next"]
+        T, sw = cfa["transicoes"], cfa["guardas"]
+
+        # Validar os valores antes de qualquer conversão
+        # para expressões simbólicas.
+        for i, estado in enumerate(traco):
+
+            local, *valores = estado
+
+            if local not in cfa["locais"] or len(valores) != len(X):
+                return "Inválido", f"Estado mal formado no passo {i}."
+
+            for variavel, valor in zip(X, valores):
+
+                if type(valor) is not int or valor < 0:
+                    return "Inválido", f"Valor inválido no passo {i}."
+
+                if z.is_bv(variavel) and valor >= 2**variavel.size():
+                    return "Inválido", f"Truncatura no passo {i}."
+
+            # Os locais não associados ao erro devem respeitar
+            # a precisão original. Em error, apenas s pode exceder M.
+            for j, valor in enumerate(valores):
+                if valor > cfa["M"] and not (local == "error" and j == 2):
+                    return "Inválido", f"Domínio original violado no passo {i}."
+
+        inicial = verificar_smt(
+            "Estado inicial do traço",
+            z.And(
+                cfa["estado_inicial"],
+                estado_concreto(X, traco[0][1:])
+            ),
+            z.sat,
+            timeout
+        )
+
+        resultados = [inicial]
+
+        for i, (atual, seguinte) in enumerate(zip(traco, traco[1:])):
+
+            a, *entrada = atual
+            b, *saida = seguinte
+
+            if (a, b) not in sw:
+                return "Inválido", f"Ramo inexistente: {a} -> {b}."
+
+            resultados.append(verificar_smt(
+                f"Passo {i}: {a} -> {b}",
+                z.And(
+                    estado_concreto(X, entrada),
+                    estado_concreto(X_next, saida),
+                    T[a],
+                    predicado_next(cfa, sw[(a, b)])
+                ),
+                z.sat,
+                timeout
+            ))
+
+        if any(r["Estado"] == "FALHOU" for r in resultados):
+            return "Inválido", str([
+                r for r in resultados if r["Estado"] == "FALHOU"
+            ])
+
+        if any(r["Estado"] != "OK" for r in resultados):
+            return "Inconclusivo", str([
+                r for r in resultados if r["Estado"] != "OK"
+            ])
+
+        return "Validado", f"{len(traco) - 1} transições verificadas."
+
+
+    def provar_seguranca_indutiva(cfa, timeout=10000):
+
+        resultados = validar_invariante(
+            cfa["w"], cfa["tipo"], timeout, B=cfa["B"]
+        )
+
+        I = invariante_ciclo(cfa)
+        sw = cfa["guardas"]
+
+        resultados.append(verificar_smt(
+            "Inacessibilidade de error",
+            z.And(
+                I,
+                sw[("loop", "body")],
+                cfa["transicoes"]["body"],
+                predicado_next(cfa, sw[("body", "error")])
+            ),
+            z.unsat,
+            timeout
+        ))
+
+        resultados.append(verificar_smt(
+            "Correção parcial em stop",
+            z.And(
+                I,
+                sw[("loop", "stop")],
+                z.Not(cfa["postcondicao"])
+            ),
+            z.unsat,
+            timeout
+        ))
+
+        return resultados
+
+    return (provar_seguranca_indutiva, validar_traco)
+
+
+@app.cell
+def _():
+
+    botao_alinea3 = mo.ui.run_button(
+        label="Executar provas e validações da alínea 3"
+    )
+
+    botao_alinea3
+    return (botao_alinea3,)
+
+
+@app.cell
+def _(
+    B_max,
+    botao_alinea3,
+    executar_caso,
+    executar_programa,
+    provar_seguranca_indutiva,
+    validar_exaustivamente,
+    validar_traco
+):
+
+    # Contribuição LLM:
+    # execução das provas e validações da terceira alínea.
+
+    mo.stop(not botao_alinea3.value)
+
+    _tipo, _orientacao = "BitVec", "Pós"
+    _timeout = 10000
+
+    resultados_exaustivos = []
+    resultados_seguranca = []
+    obrigacoes_alinea3 = []
+    tracos_alinea3 = []
+
+    for _w in (2, 4, 6, 8, 10, 12):
+
+        _B = B_max(_w)
+
+        resultados_exaustivos.append(
+            validar_exaustivamente(_w)
+        )
+
+        for _limite in (_B, _B + 1):
+
+            _inicio = perf_counter()
+
+            _caso = executar_caso(
+                _w, _limite, _tipo, _orientacao, _timeout
+            )
+
+            _cfa = _caso["sistema"]["cfa"]
+            _res = _caso["resolucao"]
+            _val = _caso["validacao"]
+
+            _esperado = "sat" if _limite == _B else "unsat"
+            _prova = "Inconclusiva"
+            _metodo = "—"
+            _detalhe = ""
+
+            # Caso seguro: certificado CHC ou indução.
+            if _limite == _B:
+
+                if _res["estado"] == "sat" and _val and _val["estado"] == "Validado":
+
+                    _prova = "Seguro"
+                    _metodo = "CHCs"
+
+                elif _res["estado"] != "unsat":
+
+                    _obrigacoes = provar_seguranca_indutiva(
+                        _cfa, _timeout
+                    )
+
+                    obrigacoes_alinea3.extend([
+                        {"w": _w, "B": _limite, **r}
+                        for r in _obrigacoes
+                    ])
+
+                    _metodo = "Indução"
+
+                    if all(r["Estado"] == "OK" for r in _obrigacoes):
+                        _prova = "Seguro"
+                    else:
+                        _detalhe = "Nem todas as obrigações foram demonstradas."
+
+                else:
+                    _prova = "Contradição a investigar"
+                    _detalhe = "Spacer devolveu unsat no caso teoricamente seguro."
+
+            # Caso inseguro: entrada crítica conhecida.
+            else:
+
+                _estado, _, _traco = executar_programa(_B, _w)
+
+                _estado_traco, _detalhe = validar_traco(
+                    _cfa, _traco, _timeout
+                )
+
+                _metodo = "Traço concreto"
+
+                if _estado == "overflow" and _estado_traco == "Validado":
+                    _prova = "Inseguro"
+
+                if _res["estado"] == "sat" and _prova == "Inseguro":
+                    _prova = "Contradição a investigar"
+
+                tracos_alinea3.append({
+                    "w": _w,
+                    "B": _limite,
+                    "n": _B,
+                    "Validação": _estado_traco,
+                    "Traço": _traco,
+                    "Detalhe": _detalhe
+                })
+
+            resultados_seguranca.append({
+                "w": _w,
+                "B": _limite,
+                "Esperado": _esperado,
+                "Spacer": _res["estado"],
+                "Modelo": _val["estado"] if _val else "—",
+                "Conclusão": _prova,
+                "Método": _metodo,
+                "Resolução (s)": (
+                    round(_res["tempo"], 6)
+                    if _res["tempo"] is not None else None
+                ),
+                "Total (s)": round(perf_counter() - _inicio, 6),
+                "Motivo Spacer": _res["motivo"],
+                "Detalhe": _detalhe
+            })
+
+    mo.vstack([
+        mo.md("### 3.3. Validação exaustiva"),
+        mo.ui.table(resultados_exaustivos, selection=None),
+
+        mo.md("### 3.4. Provas do limite de segurança"),
+        mo.ui.table(resultados_seguranca, selection=None),
+
+        mo.md("#### Obrigações da prova indutiva"),
+        mo.ui.table(obrigacoes_alinea3, selection=None)
+        if obrigacoes_alinea3
+        else mo.md("Não foi necessário recorrer à indução."),
+
+        mo.md("#### Validação dos traços de erro"),
+        mo.ui.table([
+            {
+                "w": item["w"],
+                "B": item["B"],
+                "n": item["n"],
+                "Passos": len(item["Traço"]) - 1,
+                "Validação": item["Validação"],
+                "Detalhe": item["Detalhe"]
+            }
+            for item in tracos_alinea3
+        ], selection=None),
+
+        mo.md("#### Exemplo de contraexemplo para w = 4"),
+        mo.ui.table([
+            {
+                "Passo": i,
+                "Local": local,
+                "n": n, "r": r, "s": s, "t": t
+            }
+            for item in tracos_alinea3
+            if item["w"] == 4
+            for i, (local, n, r, s, t) in enumerate(item["Traço"])
+        ], selection=None)
+    ])
+
+    return (
+        resultados_exaustivos,
+        resultados_seguranca,
+        obrigacoes_alinea3,
+        tracos_alinea3
+    )
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ### 3.5. Análise dos resultados
+
+    A fórmula deduzida estabelece o limite exclusivo
+    de segurança para qualquer w positivo e par.
+
+    A validação exaustiva permite confrontar essa
+    dedução com todas as entradas das precisões testadas.
+
+    As provas por CHCs ou por indução verificam a
+    segurança do CFA. Os traços concretos validados
+    demonstram a insegurança para B_max + 1.
+
+    Um resultado `unknown` do Spacer não é alterado
+    para `sat` ou `unsat` quando uma propriedade é
+    demonstrada através de outra metodologia.
+
+    Os resultados computacionais devem ser analisados
+    após a execução desta alínea.
+    """)
+    return
+
+
+@app.cell
+def _():
+    mo.md(r"""
+    ## Validação pendente
+
+    Resta demonstrar a terminação do programa, conforme
+    a quarta alínea do enunciado.
 
     ## Contribuição da LLM
 
@@ -1664,6 +2209,7 @@ def _():
     |---|---|
     | 1 | Formulação e construção do CFA, invariantes e testes SMT. |
     | 2 | Formulação das CHCs, Spacer, validação dos modelos e experimentação. |
+    | 3 | Dedução do limite de segurança, validação exaustiva, prova indutiva e validação dos traços. |
 
     As componentes de código elaboradas com a LLM
     estão identificadas por comentários.
@@ -1671,12 +2217,15 @@ def _():
     As decisões de modelação foram discutidas com
     os elementos do grupo.
 
-    A versão 0.1 foi executada pelo grupo, que confirmou
-    o sucesso dos testes da primeira alínea.
+    As versões anteriores foram executadas pelo grupo,
+    que confirmou o seu funcionamento.
 
-    A versão 0.2.1 resulta de uma simplificação da
-    implementação, cuja validação deverá ser efetuada
-    antes de avançar para a terceira alínea.
+    Os elementos do grupo alteraram os nomes das funções
+    testar_cfa e testar_invariante para validar_cfa e
+    validar_invariante, respetivamente.
+
+    A versão 0.3 deverá ser validada através dos testes
+    de regressão e das novas verificações da alínea 3.
 
     A ligação para o diálogo será incluída no relatório.
 
@@ -1686,7 +2235,8 @@ def _():
     |---|---|
     | 0.1 | CFA e validação. |
     | 0.2 | CHCs, Spacer e experiências. |
-    | 0.2.1 | Simplificação da infraestrutura, reutilização dos testes e apresentação consolidada. |
+    | 0.2.1 | Simplificação da infraestrutura e apresentação. |
+    | 0.3 | Limite de segurança, validação exaustiva, indução e validação formal de contraexemplos. |
     """)
     return
 
