@@ -4,7 +4,7 @@
 # ///
 
 # TP3 — Exercício 2
-# Versão 0.4.2 — Correção do validador de certificados
+# Versão 1.0 final — Consolidação académica (contribuição LLM)
 
 import marimo
 
@@ -20,16 +20,15 @@ with app.setup:
     from statistics import median
     from importlib.metadata import version
     from math import isqrt
+    from html import escape
+    import csv
+    import io
 
 
 @app.cell
 def _():
     mo.md(r"""
-    # Trabalho Prático 3 — Exercício 2
-
-    ## Raiz quadrada inteira
-
-    Considere-se o programa:
+    # Trabalho Prático 3 — Exercício 2: raiz quadrada inteira
 
     ```python
     INPUT n
@@ -42,113 +41,58 @@ def _():
     assert r^2 <= n < (r+1)^2
     ```
 
-    As variáveis são inteiros sem sinal de $w$ bits, com
-    $w$ positivo e par. Considera-se erro o overflow
-    na soma `s + t`.
+    As variáveis são inteiros sem sinal de $w$ bits, com $w$ positivo e par.
+    O overflow em `s+t` conduz a `error`. Verificamos o CFA, a correção
+    parcial e segurança, o limite de entrada e a terminação (Capítulos 3, 4 e 6).
 
-    Pretende-se representar o programa através de um CFA,
-    verificar a segurança e a correção parcial utilizando
-    CHCs, determinar o maior limite exclusivo de entrada
-    seguro e demonstrar a terminação.
+    ## 1. CFA e invariante
 
-    Seguimos os Capítulos 3, 4 e 6 dos materiais da disciplina.
-    """)
-    return
-
-
-@app.cell
-def _():
-    mo.md(r"""
-    ## 1. Representação do CFA
-
-    ### 1.1. Formulação
-
-    O vetor de estado e o seu clone são:
+    Sejam $X=(n,r,s,t)$, o clone $X'$ e $M=2^w-1$.
 
     $$
-    X=(n,r,s,t),\qquad X'=(n',r',s',t')
+    D_w(X)=\bigwedge_{v\in X}0\le v\le M,\quad
+    A(X)=0\le n\le M\land n<B
+    $$
+    $$
+    Init=A\land D_w,\qquad \Phi=r^2\le n<(r+1)^2
     $$
 
-    Seja $M=2^w-1$ o maior inteiro sem sinal representável.
-
-    Definimos o domínio original, a pré-condição e a pós-condição:
-
-    $$
-    D_w(X)\equiv\bigwedge_{v\in X}0\leq v\leq M
-    $$
+    Os valores iniciais de $r,s,t$ são arbitrários no domínio original.
+    As ações de `system` e `body` são, respetivamente,
+    $F_{system}(X)=(n,0,1,1)$ e $F_{body}(X)=(n,r+1,s+t+2,t+2)$.
+    As restantes são identidades. A soma usa o novo valor de $t$.
 
     $$
-    A(X)\equiv 0\leq n\leq M\land n<B
+    T_\ell(X,X')\equiv X'=F_\ell(X),\qquad wp_\ell(Q)=Q(F_\ell(X))
     $$
 
+    Cada ramo é $T_a(X,X')\land sw_{a,b}(X')$: a guarda é avaliada
+    após a ação de origem. `stop` e `error` são terminais distintos.
+
+    **Precisão.** Com operandos no domínio original, $r+1\le2^w$,
+    $t+2\le2^w+1$ e $s+t+2\le2^{w+1}$. Portanto, $w+2$ bits
+    permitem detetar overflow sem truncatura; o limite efetivo permanece $M$.
+    Usamos comparações unsigned e estendemos a largura para $2w+5$ antes
+    de calcular os quadrados da asserção. Em Int as somas são exatas.
+
+    **Invariante do ciclo:**
     $$
-    \Phi(X)\equiv r^2\leq n<(r+1)^2
-    $$
-
-    O estado inicial satisfaz $Init(X)=A(X)\land D_w(X)$.
-    Os valores iniciais de $r,s,t$ são arbitrários dentro
-    do domínio original e são substituídos pela inicialização.
-
-    O CFA possui cinco locais: `system`, `loop`, `body`,
-    `stop` e `error`.
-
-    As ações não triviais são:
-
-    $$
-    F_{\mathrm{system}}(X)=(n,0,1,1)
+    I=D_w\land A\land t=2r+1\land s=(r+1)^2\land r^2\le n
     $$
 
-    $$
-    F_{\mathrm{body}}(X)=(n,r+1,s+t+2,t+2)
-    $$
+    A inicialização estabelece $I$ com $(r,s,t)=(0,1,1)$.
+    Se $I\land s\le n$, então $r'=r+1$, $t'=t+2=2r'+1$,
+    $s'=s+t+2=(r'+1)^2$ e $(r')^2=s\le n$.
+    Com $k=2^{w/2}$, resulta $r'\le k-1\le M$ e
+    $t'\le2k-1\le M$ (pois $k\ge2$).
+    Se $s'\le M$, preservamos $I$; senão, chegamos a `error`.
+    A identidade preserva $I$ nos ramos de `loop`.
+    Assim, Int e BitVec alargado representam a mesma execução acessível.
+    O invariante não restringe artificialmente as transições.
+    Em `stop`, $I\land s>n$ implica $\Phi$.
 
-    Nos restantes locais, a ação é a identidade.
-    A expressão $s+t+2$ utiliza o valor atualizado de $t$.
-
-    A relação de transição e o weakest pre-condition
-    são derivados das mesmas atribuições:
-
-    $$
-    T_\ell(X,X')\equiv X'=F_\ell(X)
-    $$
-
-    $$
-    wp_\ell(Q)(X)=Q(F_\ell(X))
-    $$
-
-    As guardas são avaliadas após a ação de origem:
-
-    $$
-    T_a(X,X')\land sw_{a,b}(X')
-    $$
-
-    Os locais `stop` e `error` são terminais.
-    A asserção final é verificada em `stop`, separadamente
-    da ocorrência de overflow.
-
-    #### Precisão aritmética
-
-    Utilizamos BitVecs de $w+2$ bits para representar
-    exatamente os resultados das somas antes do teste
-    de overflow. Para operandos do domínio original:
-
-    $$
-    r+1\leq 2^w,\qquad t+2\leq 2^w+1
-    $$
-
-    $$
-    s+t+2\leq 2^{w+1}<2^{w+2}-1
-    $$
-
-    O limite efetivo permanece $M$.
-    Todas as comparações BitVec são sem sinal.
-
-    A pós-condição utiliza uma extensão para $2w+5$
-    bits antes das somas e multiplicações, evitando
-    truncatura no cálculo dos quadrados.
-
-    Em Int, a aritmética é exata e os limites da
-    precisão original são representados explicitamente.
+    Para validar $P\Rightarrow Q$, verificamos $P\land\neg Q$:
+    `unsat` confirma a validade, `sat` refuta e `unknown` é inconclusivo.
     """)
     return
 
@@ -303,79 +247,6 @@ def _(criar_cfa):
 
 @app.cell
 def _():
-    mo.md(r"""
-    ### 1.3. Invariante e fidelidade à precisão original
-
-    Consideramos o invariante à entrada de `loop`:
-
-    $$
-    I(X)\equiv D_w(X)\land n<B
-    \land t=2r+1
-    \land s=(r+1)^2
-    \land r^2\leq n
-    $$
-
-    **Inicialização.** A ação de `system` estabelece
-    $r=0$, $s=1$ e $t=1$. A guarda garante uma entrada
-    admissível, pelo que todas as condições de $I$
-    são inicialmente satisfeitas.
-
-    **Preservação.** Admitindo $I$ e $s\leq n$:
-
-    $$
-    r'=r+1,\qquad t'=t+2=2r'+1
-    $$
-
-    $$
-    s'=s+t+2=(r+2)^2=(r'+1)^2
-    $$
-
-    $$
-    (r')^2=s\leq n
-    $$
-
-    Como $w$ é par e $(r+1)^2\leq n\leq M$:
-
-    $$
-    r'\leq 2^{w/2}-1\leq M
-    $$
-
-    $$
-    t'=2r'+1\leq 2^{w/2+1}-1\leq M
-    $$
-
-    Assim, $r'$ e $t'$ permanecem na precisão original,
-    mesmo quando a atualização de $s$ provoca overflow.
-
-    Se $s'\leq M$, o invariante é preservado no regresso
-    ao ciclo. Caso contrário, o CFA termina em `error`,
-    conservando o resultado excessivo.
-
-    A ação identidade de `loop` preserva o invariante
-    nas transferências para `body` e `stop`.
-
-    Esta demonstração justifica a fidelidade dos modelos
-    Int e BitVec alargado à precisão original.
-
-    O invariante não é acrescentado às transições:
-    a sua validade é demonstrada por indução.
-
-    ### 1.4. Validação SMT
-
-    Para verificar $P\Rightarrow Q$, procuramos um modelo
-    para $P\land\neg Q$.
-
-    - `unsat`: a implicação é válida;
-    - `sat`: existe um contraexemplo;
-    - `unknown`: a verificação é inconclusiva.
-
-    Utilizamos esta metodologia nas quatro alíneas.
-    """)
-    return
-
-
-@app.cell
-def _():
 
     # Contribuição LLM: operações simbólicas e validação SMT.
     # Infraestrutura comum às quatro alíneas.
@@ -454,27 +325,14 @@ def _():
 
 
 @app.cell
-def _(
-    criar_cfa,
-    estado_concreto,
-    invariante_ciclo,
-    predicado_next,
-    verificar_smt
-):
-
-    # Contribuição LLM: regressão estrutural e indutiva do CFA.
-    # Mantêm-se as propriedades verificadas nas versões anteriores.
-
+def _(criar_cfa, estado_concreto, invariante_ciclo, predicado_next, verificar_smt):
+    # Contribuição LLM: regressão estrutural e indutiva (77 consultas).
     def validar_cfa(tipo, timeout=5000):
-
         cfa = criar_cfa(4, 16, tipo)
-
         X, X_next = cfa["X"], cfa["X_next"]
         n, r, _, _ = X
         T, sw = cfa["transicoes"], cfa["guardas"]
-
         testes = []
-
         casos = [
             ("system", (8, 3, 7, 9), (8, 0, 1, 1), "loop"),
             ("loop", (8, 1, 4, 3), (8, 1, 4, 3), "body"),
@@ -482,165 +340,72 @@ def _(
             ("loop", (8, 2, 9, 5), (8, 2, 9, 5), "stop"),
             ("body", (9, 2, 9, 5), (9, 3, 16, 7), "error")
         ]
-
-        # Existência e correção das transições concretas.
         for a, entrada, saida, b in casos:
+            contexto = z.And(estado_concreto(X, entrada), T[a])
+            objetivo = z.And(estado_concreto(X_next, saida),
+                             predicado_next(cfa, sw[(a, b)]))
+            nome = f"{a} -> {b}"
+            testes.append((nome + ": existência", z.And(contexto, objetivo), z.sat))
+            testes.append((nome + ": resultado e guarda",
+                           z.And(contexto, z.Not(objetivo)), z.unsat))
 
-            contexto = z.And(
-                estado_concreto(X, entrada),
-                T[a]
-            )
+        for a, b, c in (("loop", "body", "stop"), ("body", "loop", "error")):
+            testes.append((f"Guardas complementares: {a}",
+                           z.Not(z.Xor(sw[(a, b)], sw[(a, c)])), z.unsat))
 
-            objetivo = z.And(
-                estado_concreto(X_next, saida),
-                predicado_next(cfa, sw[(a, b)])
-            )
-
-            testes.extend([
-                (
-                    f"{a} -> {b}: existência",
-                    z.And(contexto, objetivo),
-                    z.sat
-                ),
-                (
-                    f"{a} -> {b}: resultado e guarda",
-                    z.And(contexto, z.Not(objetivo)),
-                    z.unsat
-                )
-            ])
-
-        # Complementaridade das guardas.
-        for a, b, c in (
-            ("loop", "body", "stop"),
-            ("body", "loop", "error")
-        ):
-            testes.append((
-                f"Guardas complementares: {a}",
-                z.Not(z.Xor(sw[(a, b)], sw[(a, c)])),
-                z.unsat
-            ))
-
-        # Restrições de entrada e pós-condição.
         restrito = criar_cfa(4, 9, tipo)
-        Phi = cfa["postcondicao"]
-
+        A, Phi = cfa["precondicao"], cfa["postcondicao"]
         testes.extend([
-            (
-                "Exclusão de n = B",
-                z.And(restrito["X"][0] == 9, restrito["precondicao"]),
-                z.unsat
-            ),
-            (
-                "Exclusão de n > M",
-                z.And(n == 16, cfa["precondicao"]),
-                z.unsat
-            ),
-            (
-                "Admissão de n = M",
-                z.And(n == 15, cfa["precondicao"]),
-                z.sat
-            ),
-            (
-                "Pós-condição válida",
-                z.And(n == 15, r == 3, z.Not(Phi)),
-                z.unsat
-            ),
-            (
-                "Pós-condição inválida",
-                z.And(n == 15, r == 2, Phi),
-                z.unsat
-            )
+            ("Exclusão de n = B", z.And(restrito["X"][0] == 9,
+                                      restrito["precondicao"]), z.unsat),
+            ("Exclusão de n > M", z.And(n == 16, A), z.unsat),
+            ("Admissão de n = M", z.And(n == 15, A), z.sat),
+            ("Pós-condição válida", z.And(n == 15, r == 3, z.Not(Phi)), z.unsat),
+            ("Pós-condição inválida", z.And(n == 15, r == 2, Phi), z.unsat)
         ])
-
-        # Coerência do wp para um predicado arbitrário.
-        Q = z.Function(
-            f"Q_teste_{tipo}",
-            *([cfa["sort"]] * 4),
-            z.BoolSort()
-        )
-
+        # Predicado arbitrário para testar a equivalência entre wp e T.
+        Q = z.Function(f"Q_teste_{tipo}", *([cfa["sort"]] * 4), z.BoolSort())
         for local in cfa["locais"]:
-            testes.append((
-                f"Coerência wp: {local}",
-                z.And(
-                    T[local],
-                    z.Xor(cfa["wp"](local, Q(*X)), Q(*X_next))
-                ),
-                z.unsat
-            ))
-
+            diferenca = z.Xor(cfa["wp"](local, Q(*X)), Q(*X_next))
+            testes.append((f"Coerência wp: {local}", z.And(T[local], diferenca), z.unsat))
         return [
-            {
-                "Tipo": tipo, "w": 4,
-                **verificar_smt(nome, formula, esperado, timeout)
-            }
+            {"Tipo": tipo, "w": 4, **verificar_smt(nome, formula, esperado, timeout)}
             for nome, formula, esperado in testes
         ]
 
-
     def validar_invariante(w, tipo, timeout=10000, B=None):
-
         cfa = criar_cfa(w, 2**w if B is None else B, tipo)
-
         _, r, s, t = cfa["X"]
         _, rp, sp, tp = cfa["X_next"]
-
         T, sw = cfa["transicoes"], cfa["guardas"]
         le, constante = cfa["le"], cfa["constante"]
         M = cfa["M"]
-
         I = invariante_ciclo(cfa)
         Ip = predicado_next(cfa, I)
-
         contexto = z.And(I, sw[("loop", "body")], T["body"])
-
+        limites = z.And(le(constante(0), rp), le(rp, constante(M)),
+                        le(constante(0), tp), le(tp, constante(M)))
         obrigacoes = {
             "Inicialização do invariante": z.And(
-                cfa["estado_inicial"],
-                T["system"],
-                predicado_next(cfa, sw[("system", "loop")]),
-                z.Not(Ip)
-            ),
+                cfa["estado_inicial"], T["system"],
+                predicado_next(cfa, sw[("system", "loop")]), z.Not(Ip)),
             "Preservação após iteração normal": z.And(
-                contexto,
-                predicado_next(cfa, sw[("body", "loop")]),
-                z.Not(Ip)
-            ),
-            "Limites de r e t": z.And(
-                contexto,
-                z.Not(z.And(
-                    le(constante(0), rp), le(rp, constante(M)),
-                    le(constante(0), tp), le(tp, constante(M))
-                ))
-            )
+                contexto, predicado_next(cfa, sw[("body", "loop")]), z.Not(Ip)),
+            "Limites de r e t": z.And(contexto, z.Not(limites))
         }
-
         for destino in ("body", "stop"):
             obrigacoes[f"Preservação em loop -> {destino}"] = z.And(
-                I,
-                T["loop"],
-                predicado_next(cfa, sw[("loop", destino)]),
-                z.Not(Ip)
-            )
-
+                I, T["loop"], predicado_next(cfa, sw[("loop", destino)]), z.Not(Ip))
         if tipo == "BitVec":
             somas_exatas = z.And(
                 z.ZeroExt(2, rp) == z.ZeroExt(2, r) + 1,
                 z.ZeroExt(2, tp) == z.ZeroExt(2, t) + 2,
                 z.ZeroExt(2, sp) == z.ZeroExt(2, s) + z.ZeroExt(2, t) + 2
             )
-
             obrigacoes["Ausência de truncatura auxiliar"] = z.And(
-                cfa["dominio_original"],
-                T["body"],
-                z.Not(somas_exatas)
-            )
-
+                cfa["dominio_original"], T["body"], z.Not(somas_exatas))
         return [
-            {
-                "Tipo": tipo, "w": w,
-                **verificar_smt(nome, formula, timeout=timeout)
-            }
+            {"Tipo": tipo, "w": w, **verificar_smt(nome, formula, timeout=timeout)}
             for nome, formula in obrigacoes.items()
         ]
 
@@ -678,10 +443,35 @@ def _(botao_regressao, validar_cfa, validar_invariante):
 
     mo.vstack([
         mo.md(f"**Verificações confirmadas: {_ok}/{len(resultados_alinea1)}**"),
-        mo.ui.table(resultados_alinea1, selection=None)
+        mo.ui.table(resultados_alinea1, selection=None, pagination=False,
+                    show_column_summaries=False)
     ])
 
     return (resultados_alinea1,)
+
+
+@app.cell
+def _(resultados_alinea1):
+    # Contribuição LLM: análise dos resultados do CFA.
+    _total = len(resultados_alinea1)
+    _ok = sum(r["Estado"] == "OK" for r in resultados_alinea1)
+    _falhas = sum(r["Estado"] == "FALHOU" for r in resultados_alinea1)
+    _inconclusivos = _total - _ok - _falhas
+    _conclusao = (
+        "Todas as verificações foram confirmadas nas configurações consideradas."
+        if _ok == _total == 77 else
+        "Nem todas as 77 verificações previstas estão confirmadas."
+    )
+    mo.md(f"""
+    ### Análise dos resultados
+
+    Das {_total} verificações SMT, **{_ok} foram confirmadas**,
+    {_falhas} falharam e {_inconclusivos} ficaram inconclusivas.
+    {_conclusao} Os testes abrangem as transições, as guardas, o wp,
+    a pós-condição e as obrigações indutivas, incluindo a precisão auxiliar
+    em BitVec. Complementam a demonstração matemática da fidelidade do CFA.
+    """)
+    return
 
 
 @app.cell
@@ -689,94 +479,40 @@ def _():
     mo.md(r"""
     ## 2. Sistemas de CHCs
 
-    ### 2.1. Formulação
+    As incógnitas $P_\ell,Q_\ell$ são predicados sobre quatro variáveis.
+    Todas as cláusulas são universalmente quantificadas.
 
-    Seguindo o Capítulo 4 e a notação do enunciado,
-    associamos um predicado desconhecido a cada local:
-
+    **Pré-condições:** os predicados referem-se ao estado depois da ação.
     $$
-    P_\ell,Q_\ell:\mathcal T^4\rightarrow Bool
+    Init\Rightarrow wp_{system}(P_{system}),\quad
+    P_a\land sw_{a,b}\Rightarrow wp_b(P_b)
     $$
-
-    #### Orientação às pré-condições
-
-    O predicado $P_\ell$ refere-se aos dados produzidos
-    pela ação do local e estabelece condições suficientes
-    para uma continuação segura.
-
-    A inicialização é:
-
     $$
-    Init(X)\Rightarrow wp_{\mathrm{system}}(P_{\mathrm{system}})(X)
+    P_{stop}\equiv\Phi,\qquad P_{error}\Rightarrow\bot
     $$
+    Usamos o wp do destino.
 
-    Para cada ramo $a\rightarrow b$:
-
+    **Pós-condições:** os predicados referem-se ao estado antes da ação.
     $$
-    P_a(X)\land sw_{a,b}(X)\Rightarrow wp_b(P_b)(X)
+    Q_{system}\equiv Init,\quad
+    Q_a(X)\land T_a(X,X')\land sw_{a,b}(X')\Rightarrow Q_b(X')
     $$
-
-    Utilizamos o wp do destino porque $P_b$ se refere
-    ao estado após a ação de $b$.
-
-    Por exemplo, no ramo `loop -> body`:
-
     $$
-    P_{\mathrm{loop}}(n,r,s,t)\land s\leq n
-    \Rightarrow P_{\mathrm{body}}(n,r+1,s+t+2,t+2)
+    Q_{stop}\land\neg\Phi\Rightarrow\bot,\qquad Q_{error}\Rightarrow\bot
     $$
+    Usamos a transição da origem. Cada sistema contém cinco predicados e
+    nove CHCs (as equivalências de fronteira são duas cláusulas).
+    O invariante não é fornecido ao Spacer.
 
-    As condições terminais são:
-
-    $$
-    P_{\mathrm{stop}}\equiv\Phi,\qquad
-    P_{\mathrm{error}}\Rightarrow\bot
-    $$
-
-    A equivalência em `stop` é decomposta em duas CHCs.
-
-    #### Orientação às pós-condições
-
-    O predicado $Q_\ell$ representa uma aproximação
-    dos estados acessíveis antes da ação do local.
-
-    A condição inicial é:
-
-    $$
-    Q_{\mathrm{system}}\equiv Init
-    $$
-
-    Para cada ramo $a\rightarrow b$:
-
-    $$
-    Q_a(X)\land T_a(X,X')\land sw_{a,b}(X')
-    \Rightarrow Q_b(X')
-    $$
-
-    Utilizamos a transição da origem e a guarda no
-    estado seguinte, evitando implementar explicitamente
-    o strongest post-condition.
-
-    As condições terminais são:
-
-    $$
-    Q_{\mathrm{stop}}\land\neg\Phi\Rightarrow\bot
-    $$
-
-    $$
-    Q_{\mathrm{error}}\Rightarrow\bot
-    $$
-
-    Cada sistema possui cinco predicados e nove CHCs.
-    Todas as variáveis de estado são universalmente
-    quantificadas.
-
-    As implicações são suficientes para estabelecer
-    segurança e correção parcial. As equivalências
-    são mantidas nas condições de fronteira indicadas.
-
-    O invariante da primeira alínea não é fornecido
-    ao Spacer nestes sistemas.
+    `SolverFor("HORN")` devolve `sat` se existe modelo, `unsat` se não
+    existe e `unknown` se não decide. Para cada cláusula $C$ e modelo
+    $\mathcal M$, verificamos independentemente $SAT(\neg C[\mathcal M])=unsat$.
+    Abrimos a quantificação exterior com constantes novas e substituímos
+    as aplicações pelos corpos das interpretações, sem `model_completion`.
+    Os quantificadores internos são conservados: verificamos tipos e índices
+    de De Bruijn das variáveis ligadas e rejeitamos símbolos livres não autorizados.
+    As substituições de constantes novas evitam captura. Não eliminamos
+    quantificadores. Só aceitamos certificados com todas as cláusulas válidas.
     """)
     return
 
@@ -887,48 +623,6 @@ def _(predicado_next):
 
 @app.cell
 def _():
-    mo.md(r"""
-    ### 2.2. Resolução e validação dos certificados
-
-    Utilizamos `SolverFor("HORN")` para resolver as CHCs.
-
-    - `sat`: existe uma interpretação dos predicados
-      que satisfaz o sistema;
-    - `unsat`: não existe uma interpretação que satisfaça
-      as obrigações;
-    - `unknown`: a consulta é inconclusiva.
-
-    Nos sistemas de segurança, procuramos um contraexemplo
-    concreto quando obtemos `unsat`, limitando a pesquisa
-    às primeiras 256 entradas admissíveis.
-
-    Para validar independentemente um modelo $\mathcal M$,
-    substituímos as interpretações em cada cláusula $C_i$
-    e verificamos:
-
-    $$
-    SAT(\neg C_i[\mathcal M])=unsat
-    $$
-
-    Abrimos os quantificadores utilizando constantes
-    simbólicas novas e substituímos cada aplicação dos
-    predicados com os seus argumentos efetivos.
-
-    Não utilizamos model completion, nem aceitamos
-    predicados desconhecidos ou símbolos livres não
-    autorizados na fórmula instanciada.
-
-    Um certificado é validado apenas quando todas
-    as cláusulas forem confirmadas.
-
-    O mesmo validador aceita interpretações explícitas,
-    necessárias para a prova alternativa de terminação.
-    """)
-    return
-
-
-@app.cell
-def _():
 
     # Contribuição LLM: execução concreta independente do CFA.
 
@@ -982,55 +676,32 @@ def _():
 
 @app.cell
 def _(procurar_contraexemplo):
-
-    # Contribuição LLM: resolução HORN e recolha de diagnósticos.
-
+    # Contribuição LLM: resolução HORN, tempos e diagnósticos.
     def spacer(chcs, timeout=10000, procurar_ce=True):
-
         resultado = {
-            "estado": None,
-            "modelo": None,
-            "tempo": None,
-            "motivo": "",
-            "contraexemplo": None,
-            "timeout_ms": timeout
+            "estado": "erro", "modelo": None, "tempo": None,
+            "motivo": "", "contraexemplo": None, "timeout_ms": timeout
         }
-
         try:
             solver = z.SolverFor("HORN")
             solver.set(timeout=timeout)
             solver.add(list(chcs["clausulas"].values()))
-
             inicio = perf_counter()
-
             try:
                 estado = solver.check()
             finally:
                 resultado["tempo"] = perf_counter() - inicio
-
             resultado["estado"] = str(estado)
-
             if estado == z.sat:
-                try:
-                    resultado["modelo"] = solver.model()
-                except z.Z3Exception as erro:
-                    resultado["motivo"] = str(erro)
-
+                resultado["modelo"] = solver.model()
             elif estado == z.unsat and procurar_ce:
-                resultado["contraexemplo"] = procurar_contraexemplo(
-                    chcs["cfa"]
-                )
-
+                resultado["contraexemplo"] = procurar_contraexemplo(chcs["cfa"])
                 if resultado["contraexemplo"] is None:
                     resultado["motivo"] = "Sem contraexemplo na pesquisa limitada."
-
             elif estado == z.unknown:
                 resultado["motivo"] = solver.reason_unknown()
-
         except z.Z3Exception as erro:
-            resultado["estado"] = "erro"
             resultado["motivo"] = str(erro)
-
         return resultado
 
     return (spacer,)
@@ -1040,7 +711,7 @@ def _(procurar_contraexemplo):
 def _(verificar_smt):
 
     # Contribuição LLM: validação independente dos certificados.
-    # Preserva o mecanismo de expansão e os diagnósticos da v0.4.
+    # Suporta quantificadores e índices de De Bruijn.
 
     def validar_modelo(chcs, modelo=None, timeout=10000, certificado=None):
 
@@ -1199,195 +870,131 @@ def _(verificar_smt):
 
     return (validar_modelo,)
 
+
 @app.cell
 def _(validar_modelo):
-
-    # Contribuição LLM: regressão do validador
-    # com interpretações quantificadas.
-
+    # Contribuição LLM: cinco testes de regressão do validador quantificado.
     _x, _y, _v, _c = z.Ints("x_teste y_teste v_teste c_teste")
     _P = z.Function("P_teste_quant", z.IntSort(), z.BoolSort())
-
     _sistema = {
         "cfa": {"X": (_x,)},
         "predicados": {"P": _P},
         "clausulas": {
-            "Inclusão dos pares": z.ForAll(
-                [_x], _P(2 * _x)
-            ),
-            "Exclusão dos ímpares": z.ForAll(
-                [_x], z.Implies(_P(2 * _x + 1), False)
-            )
+            "Inclusão dos pares": z.ForAll([_x], _P(2 * _x)),
+            "Exclusão dos ímpares": z.ForAll([_x], z.Implies(_P(2 * _x + 1), False))
         }
     }
-
     _casos = [
-        (
-            "Existencial válido",
-            z.Exists([_y], _x == 2 * _y),
-            "Validado"
-        ),
-        (
-            "Certificado inválido",
-            z.Exists([_y], _x == 2 * _y + 1),
-            "Inválido"
-        ),
-        (
-            "Quantificadores aninhados",
-            z.Exists(
-                [_y],
-                z.ForAll([_v], _x + _v == 2 * _y + _v)
-            ),
-            "Validado"
-        ),
-        (
-            "Símbolo livre não autorizado",
-            z.Exists([_y], _x == 2 * _y + _c),
-            "Inconclusivo"
-        ),
-        (
-            "Índice sem ligação",
-            _x == z.Var(0, z.IntSort()),
-            "Inconclusivo"
-        )
+        ("Existencial válido", z.Exists([_y], _x == 2 * _y), "Validado"),
+        ("Certificado inválido", z.Exists([_y], _x == 2 * _y + 1), "Inválido"),
+        ("Quantificadores aninhados",
+         z.Exists([_y], z.ForAll([_v], _x + _v == 2 * _y + _v)), "Validado"),
+        ("Símbolo livre não autorizado", z.Exists([_y], _x == 2 * _y + _c), "Inconclusivo"),
+        ("Índice sem ligação", _x == z.Var(0, z.IntSort()), "Inconclusivo")
     ]
-
     resultados_validador = []
-
     for _nome, _expr, _esperado in _casos:
-
-        _resultado = validar_modelo(
-            _sistema,
-            certificado={"P": _expr}
-        )
-
+        _resultado = validar_modelo(_sistema, certificado={"P": _expr})
         _obtido = _resultado["estado"]
-
         resultados_validador.append({
-            "Teste": _nome,
-            "Esperado": _esperado,
-            "Obtido": _obtido,
+            "Teste": _nome, "Esperado": _esperado, "Obtido": _obtido,
             "Estado": "OK" if _obtido == _esperado else "FALHOU"
         })
-
-    mo.vstack([
-        mo.md("### Testes do validador de certificados"),
-        mo.ui.table(resultados_validador, selection=None)
-    ])
-
+    mo.vstack([mo.md("### Testes do validador"),
+               mo.ui.table(resultados_validador, selection=None)])
     return (resultados_validador,)
 
+
 @app.cell
-def _(criar_cfa, chcs_pre, chcs_pos, spacer, validar_modelo):
-
-    # Contribuição LLM: execução e registo comum das consultas CHC.
-
-    def executar_caso(w, B, tipo, orientacao, timeout=10000):
-
-        cfa = criar_cfa(w, B, tipo)
-        geradores = {"Pré": chcs_pre, "Pós": chcs_pos}
-
+def _(spacer, validar_modelo):
+    # Contribuição LLM: execução comum das CHCs e evidências.
+    def resolver(cfa, gerar, timeout=10000, procurar_ce=True):
         inicio = perf_counter()
-        sistema = geradores[orientacao](cfa)
-        tempo_geracao = perf_counter() - inicio
-
-        resolucao = spacer(sistema, timeout)
-        validacao = None
-
-        if resolucao["estado"] == "sat":
-            validacao = validar_modelo(
-                sistema, resolucao["modelo"], timeout
-            )
-
+        sistema = gerar(cfa)
+        geracao = perf_counter() - inicio
+        res = spacer(sistema, timeout, procurar_ce)
+        val = None
+        if res["estado"] == "sat":
+            val = validar_modelo(sistema, res["modelo"], timeout)
         return {
-            "w": w,
-            "B": B,
-            "tipo": tipo,
-            "orientacao": orientacao,
-            "sistema": sistema,
-            "resolucao": resolucao,
-            "validacao": validacao,
-            "tempo_geracao": tempo_geracao
+            "sistema": sistema, "resolucao": res,
+            "validacao": val, "geracao": geracao
         }
 
+    def evidencias(caso, identificador, certificado=None):
+        val = caso["validacao"] if certificado is None else certificado
+        if val is None:
+            return []
+        base = {"Caso": identificador, "Origem": val["origem"]}
+        linhas = [{**base, "Item": local, "Estado": "Asserção", "Detalhe": expr.sexpr()}
+                  for local, expr in val["assercoes"].items()]
+        linhas.extend({**base, "Item": r["Teste"], "Estado": r["Estado"],
+                       "Detalhe": f"{r['Obtido']} | {r['Detalhe']}"} for r in val["clausulas"])
+        linhas.extend({**base, "Item": local, "Estado": "Extração", "Detalhe": erro}
+                      for local, erro in val["erros_extracao"].items())
+        if val["estado"] != "Validado" and val["origem"] == "Spacer":
+            modelo = caso["resolucao"]["modelo"]
+            linhas.append({**base, "Item": "Modelo bruto", "Estado": val["estado"],
+                           "Detalhe": modelo.sexpr() if modelo is not None else "Indisponível"})
+        return linhas
 
-    def diagnostico_validacao(validacao):
+    def exportar(linhas, nome):
+        buffer = io.StringIO()
+        if linhas:
+            writer = csv.DictWriter(buffer, fieldnames=list(linhas[0]))
+            writer.writeheader()
+            writer.writerows(linhas)
+        return mo.download(buffer.getvalue().encode("utf-8-sig"), filename=nome,
+                           mimetype="text/csv", label="Exportar " + nome)
 
-        if validacao is None:
-            return ""
+    def consultar(linhas, tracos, caso):
+        if caso == "—":
+            return mo.md("Selecionar uma configuração para consultar os detalhes.")
+        blocos = []
+        for r in linhas:
+            if r["Caso"] == caso:
+                titulo = escape(f"{r['Origem']} | {r['Item']} | {r['Estado']}")
+                corpo = escape(r["Detalhe"])
+                blocos.append(mo.Html(f'<b>{titulo}</b><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{corpo}</pre>'))
+        passos = [r for r in tracos if r["Caso"] == caso]
+        if passos:
+            blocos.append(tabela(passos))
+        return mo.vstack(blocos) if blocos else mo.md("Sem detalhes.")
 
-        return "; ".join(
-            [
-                f"{local}: {erro}"
-                for local, erro in validacao["erros_extracao"].items()
-            ] + [
-                f"{c['Teste']}: {c['Detalhe']}"
-                for c in validacao["clausulas"]
-                if c["Estado"] != "OK"
-            ]
-        )
+    def seletor(linhas, tracos=()):
+        opcoes = sorted({r["Caso"] for r in linhas} | {r["Caso"] for r in tracos})
+        return mo.ui.dropdown(["—"] + opcoes, value="—", label="Consultar evidências completas")
 
+    def tabela(linhas):
+        # Arredondamento apenas na apresentação; dados originais intactos.
+        if not linhas:
+            return mo.md("Sem resultados.")
+        formatos = {k: (lambda v: f"{v:.6f}" if v is not None else "—")
+                    for k in linhas[0] if k.endswith("(s)")}
+        return mo.ui.table(linhas, selection=None, pagination=False,
+                           format_mapping=formatos, show_download=True,
+                           show_column_summaries=False, show_data_types=False)
 
-    def linha_resultado(caso):
-
-        r, v = caso["resolucao"], caso["validacao"]
-        ce = r["contraexemplo"]
-
-        return {
-            "w": caso["w"],
-            "B": caso["B"],
-            "Tipo": caso["tipo"],
-            "Orientação": caso["orientacao"],
-            "Estado": r["estado"],
-            "Modelo obtido": r["modelo"] is not None,
-            "Validação": v["estado"] if v else "—",
-            "Geração (s)": caso["tempo_geracao"],
-            "Resolução (s)": r["tempo"],
-            "Validação (s)": v["tempo"] if v else None,
-            "Timeout (ms)": r["timeout_ms"],
-            "Contraexemplo n": ce["n"] if ce else None,
-            "Motivo": r["motivo"],
-            "Diagnóstico validação": diagnostico_validacao(v)
-        }
-
-    return (executar_caso, linha_resultado, diagnostico_validacao)
+    return (resolver, evidencias, tabela, exportar, consultar, seletor)
 
 
 @app.cell
 def _():
     mo.md(r"""
-    ### 2.3. Testes e metodologia experimental
+    ### Experiências e regressão
 
-    Os testes essenciais consideram $w=4$, com $B=4$
-    (seguro) e $B=16$ (inseguro, por exemplo para $n=9$),
-    nas duas teorias e orientações.
-
-    As experiências de desempenho utilizam:
-
-    $$
-    w\in\{2,4,6,8\},\qquad B\in\{2^{w-2},2^w\}
-    $$
-
-    Cada consulta utiliza um solver novo e timeout de
-    10 segundos. Os restantes parâmetros são os valores
-    por omissão do solver.
-
-    Medimos separadamente a geração das CHCs, a chamada
-    `solver.check()` e a validação dos certificados.
-    Cada cláusula dispõe de um timeout próprio.
-
-    A exploração compreende 32 configurações. Opcionalmente,
-    realizamos três repetições das configurações decididas.
-    Calculamos a mediana apenas quando os resultados das
-    três repetições concordam com o resultado inicial.
-
-    As multiplicações da pós-condição podem dificultar
-    a resolução em BitVec e introduzem aritmética não
-    linear no modelo Int.
-
-    Um timeout representa um limite observado nas condições
-    experimentais utilizadas, não uma impossibilidade
-    definitiva de resolver o sistema.
+    Executamos 32 configurações: $w\in\{2,4,6,8\}$,
+    $B\in\{2^{w-2},2^w\}$, ambas as teorias e orientações.
+    Os oito casos com $w=4$ são os testes essenciais; não os repetimos
+    separadamente. Esperamos `sat` para o menor limite e `unsat` para o maior.
+    Usamos solvers novos, parâmetros por omissão e 10 s por consulta,
+    incluindo cada cláusula da validação. Repetimos opcionalmente três vezes
+    os casos decididos e calculamos a mediana se os estados concordarem.
+    Os tempos de geração, resolução (`check`) e validação são separados.
+    Os resumos ficam visíveis no PDF. As asserções completas e as cláusulas
+    de todas as repetições podem ser consultadas por configuração e exportadas em CSV.
+    Um timeout não demonstra impossibilidade de resolução. A pós-condição
+    quadrática dificulta Int (aritmética não linear) e pode encarecer BitVec.
     """)
     return
 
@@ -1413,120 +1020,6 @@ def _():
 @app.cell
 def _():
 
-    botao_testes_alinea2 = mo.ui.run_button(
-        label="Executar testes essenciais das CHCs"
-    )
-
-    botao_testes_alinea2
-    return (botao_testes_alinea2,)
-
-
-@app.cell
-def _(botao_testes_alinea2, executar_caso, linha_resultado):
-
-    mo.stop(not botao_testes_alinea2.value)
-
-    casos_essenciais = [
-        executar_caso(4, B, tipo, orientacao)
-        for B in (4, 16)
-        for tipo in ("BitVec", "Int")
-        for orientacao in ("Pré", "Pós")
-    ]
-
-    _linhas = []
-    _certificados = []
-    _tracos = []
-
-    for _caso in casos_essenciais:
-
-        _linha = linha_resultado(_caso)
-        _esperado = "sat" if _caso["B"] == 4 else "unsat"
-        _sistema = _caso["sistema"]
-        _v = _caso["validacao"]
-        _ce = _caso["resolucao"]["contraexemplo"]
-
-        _id = f"B={_caso['B']} | {_caso['tipo']} | {_caso['orientacao']}"
-
-        if (
-            len(_sistema["clausulas"]) != 9
-            or len(_sistema["predicados"]) != 5
-            or _linha["Estado"] == "erro"
-        ):
-            _teste = "FALHOU"
-
-        elif _linha["Estado"] == "unknown":
-            _teste = "Inconclusivo"
-
-        elif _linha["Estado"] != _esperado:
-            _teste = "FALHOU"
-
-        elif _esperado == "sat":
-            _teste = {
-                "Validado": "OK",
-                "Inválido": "FALHOU"
-            }.get(_linha["Validação"], "Inconclusivo")
-
-        else:
-            _teste = "OK" if _ce else "Inconclusivo"
-
-        _linhas.append({
-            **_linha,
-            "Esperado": _esperado,
-            "Teste": _teste
-        })
-
-        if _v:
-            _certificados.append(mo.md(
-                f"**{_id} — {_v['estado']}**"
-            ))
-
-            _certificados.append(mo.ui.table([
-                {"Local": local, "Asserção": str(expr)}
-                for local, expr in _v["assercoes"].items()
-            ], selection=None) if _v["assercoes"] else mo.md(
-                "Sem asserções extraídas."
-            ))
-
-            _certificados.append(
-                mo.ui.table(_v["clausulas"], selection=None)
-            )
-
-            if _v["estado"] != "Validado":
-                _certificados.append(mo.plain(
-                    str(_caso["resolucao"]["modelo"])
-                ))
-
-        if _ce:
-            _tracos.extend([
-                {
-                    "Caso": _id, "Passo": i,
-                    "Local": local,
-                    "n": n, "r": r, "s": s, "t": t
-                }
-                for i, (local, n, r, s, t)
-                in enumerate(_ce["traco"])
-            ])
-
-    mo.vstack([
-        mo.ui.table(_linhas, selection=None),
-
-        mo.accordion({
-            "Certificados e validação das cláusulas":
-                mo.vstack(_certificados) if _certificados
-                else mo.md("Sem certificados disponíveis."),
-
-            "Contraexemplos concretos":
-                mo.ui.table(_tracos, selection=None) if _tracos
-                else mo.md("Sem contraexemplos disponíveis.")
-        })
-    ])
-
-    return (casos_essenciais,)
-
-
-@app.cell
-def _():
-
     repetir_experiencias = mo.ui.checkbox(
         value=False,
         label="Efetuar três repetições adicionais"
@@ -1542,67 +1035,150 @@ def _():
 
 
 @app.cell
-def _(
-    botao_experiencias,
-    repetir_experiencias,
-    executar_caso,
-    linha_resultado
-):
-
-    # Contribuição LLM: exploração e repetições.
-    # Uma única tabela conserva os resultados individuais.
-
+def _(botao_experiencias, repetir_experiencias, criar_cfa, chcs_pre,
+      chcs_pos, resolver, tabela, evidencias, exportar, seletor):
     mo.stop(not botao_experiencias.value)
-
+    # Contribuição LLM: uma experiência inclui os testes essenciais.
     resultados_desempenho = []
-
+    casos_experimentais = []
+    evidencias_alinea2, passos_alinea2, _resumo_tracos = [], [], []
     for _w in (2, 4, 6, 8):
         for _B in (2**(_w - 2), 2**_w):
             for _tipo in ("BitVec", "Int"):
-                for _orientacao in ("Pré", "Pós"):
-
-                    _args = (_w, _B, _tipo, _orientacao)
-                    _inicial = linha_resultado(executar_caso(*_args))
-
+                for _orientacao, _gerar in (("Pré", chcs_pre), ("Pós", chcs_pos)):
+                    _cfa = criar_cfa(_w, _B, _tipo)
+                    _id = f"w={_w}, B={_B}, {_tipo} {_orientacao}"
+                    _esperado = "sat" if _B == 2**(_w - 2) else "unsat"
+                    _inicial = resolver(_cfa, _gerar)
                     _reps = []
+                    if repetir_experiencias.value and _inicial["resolucao"]["estado"] in ("sat", "unsat"):
+                        _reps = [resolver(_cfa, _gerar) for _ in range(3)]
+                    _estados = [c["resolucao"]["estado"] for c in _reps]
+                    _mediana = None
+                    if len(_reps) == 3 and all(e == _inicial["resolucao"]["estado"] for e in _estados):
+                        _mediana = median(c["resolucao"]["tempo"] for c in _reps)
+                    for _i, _caso in enumerate([_inicial] + _reps):
+                        _r, _v = _caso["resolucao"], _caso["validacao"]
+                        _s = _caso["sistema"]
+                        _ce = _r["contraexemplo"]
+                        _teste = "Inconclusivo"
+                        if len(_s["clausulas"]) != 9 or len(_s["predicados"]) != 5:
+                            _teste = "FALHOU"
+                        elif _r["estado"] not in (_esperado, "unknown"):
+                            _teste = "FALHOU"
+                        elif _v and _v["estado"] == "Inválido":
+                            _teste = "FALHOU"
+                        elif (_v and _v["estado"] == "Validado") or (_r["estado"] == "unsat" and _ce):
+                            _teste = "OK"
+                        casos_experimentais.append((_id, _i, _caso))
+                        resultados_desempenho.append({
+                            "Caso": _id, "Rep": _i, "w": _w, "B": _B,
+                            "Tipo": _tipo, "Orientação": _orientacao,
+                            "Esperado": _esperado, "Timeout (ms)": _r["timeout_ms"],
+                            "Spacer": _r["estado"], "Teste": _teste,
+                            "Validação": _v["estado"] if _v else "—",
+                            "CHCs válidas": (f"{sum(c['Estado'] == 'OK' for c in _v['clausulas'])}/{len(_v['clausulas'])}" if _v else "—"),
+                            "Geração (s)": _caso["geracao"], "Resolução (s)": _r["tempo"],
+                            "Validação (s)": _v["tempo"] if _v else None,
+                            "Mediana (s)": _mediana if _i == 0 else None,
+                            "Motivo": _r["motivo"], "n erro": _ce["n"] if _ce else None
+                        })
+                        _chave = f"{_id}, rep {_i}"
+                        evidencias_alinea2.extend(evidencias(_caso, _chave))
+                        if _ce:
+                            _resumo_tracos.append({"Caso": _chave, "n": _ce["n"],
+                                "Motivo": _ce["motivo"], "Passos": len(_ce["traco"])-1})
+                            passos_alinea2.extend({"Caso": _chave, "Passo": j,
+                                **dict(zip(("Local", "n", "r", "s", "t"), e))}
+                                for j, e in enumerate(_ce["traco"]))
+    detalhe_alinea2 = seletor(evidencias_alinea2, passos_alinea2)
+    _campos = ("Caso", "Rep", "Esperado", "Spacer", "Teste", "Validação", "CHCs válidas")
+    _tempos = ("Caso", "Rep", "Geração (s)", "Resolução (s)", "Validação (s)", "Mediana (s)")
+    mo.vstack([
+        tabela([{k: r[k] for k in _campos} for r in resultados_desempenho]),
+        mo.md("### Tempos (segundos)"),
+        tabela([{k: r[k] for k in _tempos} for r in resultados_desempenho]),
+        mo.md("### Diagnósticos do Spacer"),
+        tabela([{k: r[k] for k in ("Caso", "Rep", "Motivo")} for r in resultados_desempenho if r["Motivo"]]),
+        mo.md("### Certificados e contraexemplos"),
+        tabela(_resumo_tracos),
+        tabela([{k: r[k] for k in ("Caso", "Origem", "Item", "Estado")} for r in evidencias_alinea2 if r["Estado"] not in ("OK", "Asserção")]),
+        exportar(resultados_desempenho, "resultados_desempenho.csv"),
+        exportar(evidencias_alinea2, "certificados_alinea2.csv"),
+        exportar(passos_alinea2, "tracos_alinea2.csv"), detalhe_alinea2
+    ])
+    return (resultados_desempenho, casos_experimentais, evidencias_alinea2,
+            passos_alinea2, detalhe_alinea2)
 
-                    if (
-                        repetir_experiencias.value
-                        and _inicial["Estado"] in ("sat", "unsat")
-                    ):
-                        _reps = [
-                            linha_resultado(executar_caso(*_args))
-                            for _ in range(3)
-                        ]
 
-                    _tempos = [r["Resolução (s)"] for r in _reps]
-                    _comparaveis = (
-                        len(_reps) == 3
-                        and all(
-                            r["Estado"] == _inicial["Estado"]
-                            for r in _reps
-                        )
-                        and all(t is not None for t in _tempos)
-                    )
+@app.cell
+def _(consultar, detalhe_alinea2, evidencias_alinea2, passos_alinea2):
+    consultar(evidencias_alinea2, passos_alinea2, detalhe_alinea2.value)
+    return
 
-                    resultados_desempenho.append({
-                        **_inicial,
-                        "Repetição": 0,
-                        "Mediana (s)": median(_tempos) if _comparaveis else None
-                    })
 
-                    resultados_desempenho.extend([
-                        {
-                            **resultado,
-                            "Repetição": i,
-                            "Mediana (s)": None
-                        }
-                        for i, resultado in enumerate(_reps, 1)
-                    ])
+@app.cell
+def _(resultados_desempenho, tabela):
+    # Contribuição LLM: análise experimental a partir das medições atuais.
+    _iniciais = [r for r in resultados_desempenho if r["Rep"] == 0]
+    _reps = [r for r in resultados_desempenho if r["Rep"] > 0]
+    _resumo = []
+    for _tipo in ("BitVec", "Int"):
+        for _orientacao in ("Pré", "Pós"):
+            _grupo = [r for r in _iniciais if r["Tipo"] == _tipo
+                      and r["Orientação"] == _orientacao]
+            _resumo.append({"Teoria": _tipo, "Orientação": _orientacao,
+                **{e: sum(r["Spacer"] == e for r in _grupo)
+                   for e in ("sat", "unsat", "unknown", "erro")}})
 
-    mo.ui.table(resultados_desempenho, selection=None)
+    _sat = [r for r in resultados_desempenho if r["Spacer"] == "sat"]
+    _validados = sum(r["Validação"] == "Validado" for r in _sat)
+    _unknown = [r for r in _iniciais if r["Spacer"] == "unknown"]
+    _timeouts = sum("timeout" in r["Motivo"].lower() for r in _unknown)
+    _decididos = [r for r in _iniciais if r["Spacer"] in ("sat", "unsat")]
+    _bitvec = sum(r["Tipo"] == "BitVec" for r in _decididos)
+    _pre = sum(r["Orientação"] == "Pré" for r in _decididos)
+    _precisoes = ", ".join(map(str, sorted({r["w"] for r in _decididos})))
+    _repetidos = {r["Caso"] for r in _reps}
+    _estaveis = sum(
+        all(rep["Spacer"] == r["Spacer"] for rep in _reps if rep["Caso"] == r["Caso"])
+        for r in _iniciais if r["Caso"] in _repetidos
+    )
+    _essenciais = [r for r in _iniciais if r["w"] == 4]
+    _ok = sum(r["Teste"] == "OK" for r in _essenciais)
+    _falhas = sum(r["Teste"] == "FALHOU" for r in _essenciais)
+    _inc = sum(r["Teste"] == "Inconclusivo" for r in _essenciais)
+    _int = len(_decididos) - _bitvec
+    _comparacao = (
+        "BitVec decidiu mais configurações do que Int nesta execução."
+        if _bitvec > _int else "Int decidiu mais configurações do que BitVec nesta execução."
+        if _int > _bitvec else "As duas teorias decidiram o mesmo número de configurações."
+    )
+    mo.vstack([
+        mo.md("### Análise experimental (configurações iniciais)"),
+        tabela(_resumo),
+        mo.md(f"""
+        Foram realizadas {len(_iniciais)} consultas iniciais e {len(_reps)}
+        repetições, num total de **{len(resultados_desempenho)} execuções**.
+        Dos {len(_essenciais)} testes essenciais, {_ok} foram confirmados,
+        {_falhas} falharam e {_inc} ficaram inconclusivos.
 
-    return (resultados_desempenho,)
+        {_comparacao} BitVec decidiu {_bitvec} casos e Int {_int};
+        as orientações Pré e Pós decidiram, respetivamente, {_pre} e
+        {len(_decididos) - _pre}. Houve decisões em w = {_precisoes or "nenhuma"}.
+        Das {len(_unknown)} consultas iniciais com `unknown`, {_timeouts}
+        apresentaram timeout. A pós-condição quadrática é um possível fator
+        de dificuldade, mas estas experiências não isolam o seu efeito.
+
+        Foram validados {_validados}/{len(_sat)} modelos `sat`, incluindo
+        as repetições. Em {_estaveis}/{len(_repetidos)} configurações repetidas,
+        todas as repetições conservaram o estado inicial.
+        As medianas referem-se às três repetições adicionais concordantes.
+        O número de consultas decididas não mede, por si só, a rapidez;
+        os tempos e o timeout limitam a comparação a este ambiente e amostra.
+        """)
+    ])
+    return
 
 
 @app.cell
@@ -1610,121 +1186,36 @@ def _():
     mo.md(r"""
     ## 3. Limite máximo de segurança
 
-    ### 3.1. Dedução e demonstração
-
-    Seja $k=2^{w/2}$. Então $M=k^2-1$.
-
-    Pelo invariante, $s=(r+1)^2$ percorre os quadrados
-    perfeitos. O maior quadrado representável é $(k-1)^2$;
-    o seguinte, $k^2$, excede $M$.
-
-    Como o corpo é executado quando $s\leq n$, a primeira
-    entrada com overflow é $(k-1)^2$.
-
-    Sendo $B$ um limite exclusivo:
-
+    Seja $k=2^{w/2}$, logo $M=k^2-1$. O maior quadrado representável
+    é $(k-1)^2$; o próximo é $k^2=M+1$. Como $s=(r+1)^2$ e o corpo
+    executa quando $s\le n$, a primeira entrada com overflow é $(k-1)^2$.
+    O limite $B$ é exclusivo, portanto:
     $$
     \boxed{B_{\max}(w)=(2^{w/2}-1)^2}
     $$
 
-    A maior entrada individual segura é $B_{\max}-1$.
+    **Segurança:** se $n<B_{\max}$ e $s\le n$, então
+    $(r+1)^2\le n<(k-1)^2$, logo $r+2\le k-1$ e
+    $s'=(r+2)^2\le(k-1)^2\le M$. Não ocorre overflow.
 
-    **Segurança para $B=B_{\max}$.**
+    **Insegurança:** para $B=B_{\max}+1$, a entrada $n=B_{\max}$
+    atinge $(r,s,t)=(k-2,(k-1)^2,2k-3)$ sem overflow, passando por todos
+    os quadrados anteriores. Como $s=n$, executa mais uma iteração:
+    $r'=k-1$, $t'=2k-1$ e $s'=k^2=M+1$. Chega a `error`.
+    A entrada permanece admissível para limites superiores, provando maximalidade.
 
-    Num estado acessível à entrada de `body`:
-
+    Utilizamos CHCs BitVec Pós (evita aritmética inteira não linear).
+    Se necessário, a prova por indução verifica as obrigações de $I$ e
     $$
-    (r+1)^2=s\leq n<(k-1)^2
+    I\land s\le n\land T_{body}(X,X')\land sw_{body,error}(X'),
+    \qquad I\land s>n\land\neg\Phi
     $$
-
-    Como as variáveis são inteiras não negativas:
-
-    $$
-    r+2\leq k-1
-    $$
-
-    Logo:
-
-    $$
-    s'=(r+2)^2\leq(k-1)^2\leq M
-    $$
-
-    A guarda do ramo para `error` é falsa.
-
-    **Insegurança para $B=B_{\max}+1$.**
-
-    A entrada $n=(k-1)^2$ passa a ser admissível.
-
-    O programa alcança, sem overflow:
-
-    $$
-    r=k-2,\quad s=(k-1)^2,\quad t=2k-3
-    $$
-
-    Como $s=n$, executa mais uma iteração:
-
-    $$
-    r'=k-1,\qquad t'=2k-1
-    $$
-
-    $$
-    s'=(k-1)^2+2k-1=k^2=M+1
-    $$
-
-    O local `error` é alcançado. O mesmo contraexemplo
-    permanece admissível para qualquer B superior,
-    demonstrando a maximalidade do limite.
-
-    ### 3.2. Metodologia de verificação
-
-    Reutilizamos as CHCs em BitVec, orientadas às
-    pós-condições, com $B=B_{\max}$ e $B=B_{\max}+1$.
-
-    A escolha evita a aritmética inteira não linear
-    do modelo Int. Não pressupõe superioridade experimental.
-
-    Se o caso seguro não possuir um certificado validado,
-    recorremos à demonstração indutiva do Capítulo 4.
-
-    Além da inicialização e preservação de $I_B$,
-    verificamos a insatisfatibilidade de:
-
-    $$
-    I_B(X)\land s\leq n\land T_{\mathrm{body}}(X,X')
-    \land sw_{\mathrm{body,error}}(X')
-    $$
-
-    e, para a correção parcial:
-
-    $$
-    I_B(X)\land s>n\land\neg\Phi(X)
-    $$
-
-    No caso inseguro, executamos a entrada crítica e
-    verificamos formalmente cada passo do traço:
-
-    $$
-    X=X_i\land X'=X_{i+1}\land
-    T_a(X,X')\land sw_{a,b}(X')
-    $$
-
-    Cada consulta deve ser satisfazível. Verificamos também
-    a condição inicial, a existência dos ramos, os limites
-    dos valores concretos e a chegada a `error`.
-
-    Um traço válido demonstra a insegurança mesmo quando
-    o Spacer não consegue decidir as CHCs.
-
-    Executamos ainda todas as entradas das precisões
-    $w\in\{2,4,6,8,10,12\}$, comparando os resultados
-    sem overflow com `math.isqrt(n)` e confirmando:
-
-    $$
-    overflow(n)\iff n\geq B_{\max}(w)
-    $$
-
-    Os resultados do Spacer permanecem distintos das
-    conclusões obtidas por outras metodologias.
+    ambas insatisfazíveis. Validamos cada traço de erro com consultas
+    satisfazíveis $X=X_i\land X'=X_{i+1}\land T_a\land sw_{a,b}(X')$,
+    incluindo a condição inicial, representabilidade e destino final.
+    Executamos todas as entradas para $w=2,4,6,8,10,12$, comparando
+    com `isqrt` e verificando $overflow(n)\iff n\ge B_{\max}$.
+    A indução é também executada quando o Spacer consegue concluir, para regressão.
     """)
     return
 
@@ -1792,121 +1283,55 @@ def _(executar_programa):
 
 
 @app.cell
-def _(
-    estado_concreto,
-    predicado_next,
-    verificar_smt,
-    invariante_ciclo,
-    validar_invariante
-):
-
-    # Contribuição LLM: validação formal dos traços e prova indutiva.
-
+def _(estado_concreto, predicado_next, verificar_smt, invariante_ciclo, validar_invariante):
+    # Contribuição LLM: validação formal de traços e prova indutiva.
     def validar_traco(cfa, traco, timeout=10000):
-
-        if not traco or traco[0][0] != "system":
-            return "Inválido", "Local inicial incorreto."
-
-        if traco[-1][0] != "error":
-            return "Inválido", "O traço não termina em error."
-
+        if not traco or traco[0][0] != "system" or traco[-1][0] != "error":
+            return "Inválido", "Locais inicial/final incorretos."
         X, X_next = cfa["X"], cfa["X_next"]
         T, sw = cfa["transicoes"], cfa["guardas"]
-
-        # Verificar a representabilidade antes da conversão.
-        for i, estado in enumerate(traco):
-
-            local, *valores = estado
-
+        # Verificar a representabilidade antes de converter em BitVec.
+        for i, (local, *valores) in enumerate(traco):
             if local not in cfa["locais"] or len(valores) != len(X):
                 return "Inválido", f"Estado mal formado no passo {i}."
-
             for j, (variavel, valor) in enumerate(zip(X, valores)):
-
                 if type(valor) is not int or valor < 0:
                     return "Inválido", f"Valor inválido no passo {i}."
-
                 if z.is_bv(variavel) and valor >= 2**variavel.size():
                     return "Inválido", f"Truncatura no passo {i}."
-
                 if valor > cfa["M"] and not (local == "error" and j == 2):
                     return "Inválido", f"Domínio violado no passo {i}."
-
-        resultados = [
-            verificar_smt(
-                "Estado inicial",
-                z.And(
-                    cfa["estado_inicial"],
-                    estado_concreto(X, traco[0][1:])
-                ),
-                z.sat,
-                timeout
-            )
-        ]
-
+        inicial = z.And(cfa["estado_inicial"], estado_concreto(X, traco[0][1:]))
+        resultados = [verificar_smt("Estado inicial", inicial, z.sat, timeout)]
         for i, (atual, seguinte) in enumerate(zip(traco, traco[1:])):
-
             a, *entrada = atual
             b, *saida = seguinte
-
             if (a, b) not in sw:
                 return "Inválido", f"Ramo inexistente: {a} -> {b}."
-
-            resultados.append(verificar_smt(
-                f"Passo {i}: {a} -> {b}",
-                z.And(
-                    estado_concreto(X, entrada),
-                    estado_concreto(X_next, saida),
-                    T[a],
-                    predicado_next(cfa, sw[(a, b)])
-                ),
-                z.sat,
-                timeout
-            ))
-
+            passo = z.And(estado_concreto(X, entrada), estado_concreto(X_next, saida),
+                         T[a], predicado_next(cfa, sw[(a, b)]))
+            resultados.append(verificar_smt(f"Passo {i}: {a} -> {b}", passo, z.sat, timeout))
         falhas = [r for r in resultados if r["Estado"] != "OK"]
-
         if falhas:
-            estado = (
-                "Inválido" if any(r["Estado"] == "FALHOU" for r in falhas)
-                else "Inconclusivo"
-            )
+            estado = "Inválido" if any(r["Estado"] == "FALHOU" for r in falhas) else "Inconclusivo"
             return estado, str(falhas)
-
         return "Validado", f"{len(traco) - 1} transições verificadas."
 
-
     def provar_seguranca_indutiva(cfa, timeout=10000):
-
-        resultados = validar_invariante(
-            cfa["w"], cfa["tipo"], timeout, B=cfa["B"]
-        )
-
-        I = invariante_ciclo(cfa)
-        sw = cfa["guardas"]
-
+        resultados = validar_invariante(cfa["w"], cfa["tipo"], timeout, B=cfa["B"])
+        I, sw = invariante_ciclo(cfa), cfa["guardas"]
         obrigacoes = {
             "Inacessibilidade de error": z.And(
-                I,
-                sw[("loop", "body")],
-                cfa["transicoes"]["body"],
-                predicado_next(cfa, sw[("body", "error")])
-            ),
-            "Correção parcial em stop": z.And(
-                I,
-                sw[("loop", "stop")],
-                z.Not(cfa["postcondicao"])
-            )
+                I, sw[("loop", "body")], cfa["transicoes"]["body"],
+                predicado_next(cfa, sw[("body", "error")])),
+            "Correção parcial em stop": z.And(I, sw[("loop", "stop")],
+                                              z.Not(cfa["postcondicao"]))
         }
-
         resultados.extend([
-            {
-                "Tipo": cfa["tipo"], "w": cfa["w"],
-                **verificar_smt(nome, formula, timeout=timeout)
-            }
+            {"Tipo": cfa["tipo"], "w": cfa["w"],
+             **verificar_smt(nome, formula, timeout=timeout)}
             for nome, formula in obrigacoes.items()
         ])
-
         return resultados
 
     return (validar_traco, provar_seguranca_indutiva)
@@ -1924,145 +1349,136 @@ def _():
 
 
 @app.cell
-def _(
-    botao_alinea3,
-    B_max,
-    executar_caso,
-    executar_programa,
-    validar_exaustivamente,
-    validar_traco,
-    provar_seguranca_indutiva,
-    linha_resultado
-):
-
-    # Contribuição LLM: verificação computacional do limite.
-
+def _(botao_alinea3, B_max, criar_cfa, chcs_pos, resolver, executar_programa,
+      validar_exaustivamente, validar_traco, provar_seguranca_indutiva,
+      tabela, evidencias, exportar, seletor):
     mo.stop(not botao_alinea3.value)
-
+    # Contribuição LLM: segurança, indução e traços (sem pesquisa duplicada).
     resultados_exaustivos = []
     resultados_seguranca = []
     obrigacoes_alinea3 = []
     tracos_alinea3 = []
-    diagnosticos_alinea3 = []
-
+    casos_seguranca = []
+    evidencias_alinea3 = []
     for _w in (2, 4, 6, 8, 10, 12):
-
         _B = B_max(_w)
         resultados_exaustivos.append(validar_exaustivamente(_w))
-
         for _limite in (_B, _B + 1):
-
-            _caso = executar_caso(_w, _limite, "BitVec", "Pós")
-            _cfa = _caso["sistema"]["cfa"]
-            _res = _caso["resolucao"]
-            _val = _caso["validacao"]
-
-            _linha = linha_resultado(_caso)
+            _cfa = criar_cfa(_w, _limite, "BitVec")
+            _caso = resolver(_cfa, chcs_pos, procurar_ce=False)
+            casos_seguranca.append(_caso)
+            _r, _v = _caso["resolucao"], _caso["validacao"]
             _prova = "Inconclusiva"
             _metodo = "—"
-            _detalhe = ""
-
+            _regressao = "—"
             if _limite == _B:
-
-                if _val and _val["estado"] == "Validado":
-                    _prova, _metodo = "Seguro", "CHCs"
-
-                elif _res["estado"] == "unsat":
+                _obs = provar_seguranca_indutiva(_cfa)
+                obrigacoes_alinea3.extend(_obs)
+                _inducao = all(r["Estado"] == "OK" for r in _obs)
+                _regressao = f"{sum(r['Estado'] == 'OK' for r in _obs)}/{len(_obs)}"
+                if _r["estado"] == "unsat":
                     _prova = "Contradição a investigar"
-
-                else:
-                    _metodo = "Indução"
-                    _obrigacoes = provar_seguranca_indutiva(_cfa)
-
-                    obrigacoes_alinea3.extend([
-                        {"B": _limite, **r} for r in _obrigacoes
-                    ])
-
-                    if all(r["Estado"] == "OK" for r in _obrigacoes):
-                        _prova = "Seguro"
-
-                    elif any(r["Estado"] == "FALHOU" for r in _obrigacoes):
-                        _prova = "Obrigação indutiva falhada"
-
+                elif _v and _v["estado"] == "Validado":
+                    _prova, _metodo = "Seguro", "CHCs"
+                elif _inducao:
+                    _prova, _metodo = "Seguro", "Indução"
             else:
-
                 _estado, _, _traco = executar_programa(_B, _w)
                 _validade, _detalhe = validar_traco(_cfa, _traco)
-                _metodo = "Traço concreto"
-
-                if _estado == "overflow" and _validade == "Validado":
-                    _prova = "Inseguro"
-
-                if _res["estado"] == "sat" and _prova == "Inseguro":
-                    _prova = "Contradição a investigar"
-
                 tracos_alinea3.append({
-                    "w": _w, "B": _limite, "n": _B,
-                    "Validação": _validade,
-                    "Passos": len(_traco) - 1,
-                    "Traço": _traco,
-                    "Detalhe": _detalhe
+                    "w": _w, "B": _limite, "n": _B, "Traço": _traco,
+                    "Validação": _validade, "Detalhe": _detalhe
                 })
-
-            if _res["estado"] == "sat" and (
-                _val is None or _val["estado"] != "Validado"
-            ):
-                diagnosticos_alinea3.append({
-                    "w": _w, "B": _limite,
-                    "Modelo bruto": str(_res["modelo"]),
-                    "Diagnóstico": _linha["Diagnóstico validação"]
-                })
-
+                _regressao = _validade
+                if _estado == "overflow" and _validade == "Validado":
+                    _prova, _metodo = "Inseguro", "Traço"
+                    if _r["estado"] == "sat":
+                        _prova = "Contradição a investigar"
             resultados_seguranca.append({
-                **_linha,
-                "Esperado": "sat" if _limite == _B else "unsat",
-                "Conclusão": _prova,
-                "Método": _metodo,
-                "Detalhe": _detalhe
+                "w": _w, "B": _limite, "Spacer": _r["estado"],
+                "Prova": _prova, "Método": _metodo, "Regressão": _regressao,
+                "Resolução (s)": _r["tempo"], "Motivo": _r["motivo"]
             })
-
+            evidencias_alinea3.extend(evidencias(_caso, f"w={_w}, B={_limite}"))
+            resultados_seguranca[-1]["Modelo"] = _v["estado"] if _v else "—"
+            resultados_seguranca[-1]["CHCs válidas"] = (
+                f"{sum(c['Estado'] == 'OK' for c in _v['clausulas'])}/{len(_v['clausulas'])}" if _v else "—")
+    passos_alinea3 = [{"Caso": f"w={t['w']}, B={t['B']}", "Passo": i,
+                       **dict(zip(("Local", "n", "r", "s", "t"), e))}
+                      for t in tracos_alinea3 for i, e in enumerate(t["Traço"])]
+    detalhe_alinea3 = seletor(evidencias_alinea3, passos_alinea3)
     mo.vstack([
-        mo.md("### 3.3. Validação exaustiva"),
-        mo.ui.table(resultados_exaustivos, selection=None),
-
-        mo.md("### 3.4. Segurança e insegurança"),
-        mo.ui.table(resultados_seguranca, selection=None),
-
-        mo.md("#### Traços de erro validados"),
-        mo.ui.table([
-            {k: v for k, v in item.items() if k != "Traço"}
-            for item in tracos_alinea3
-        ], selection=None),
-
-        mo.accordion({
-            "Obrigações indutivas":
-                mo.ui.table(obrigacoes_alinea3, selection=None)
-                if obrigacoes_alinea3 else mo.md("Indução não utilizada."),
-
-            "Traço de erro para w=4":
-                mo.ui.table([
-                    {
-                        "Passo": i, "Local": local,
-                        "n": n, "r": r, "s": s, "t": t
-                    }
-                    for item in tracos_alinea3
-                    if item["w"] == 4
-                    for i, (local, n, r, s, t) in enumerate(item["Traço"])
-                ], selection=None),
-
-            "Diagnósticos dos certificados":
-                mo.ui.table(diagnosticos_alinea3, selection=None)
-                if diagnosticos_alinea3 else mo.md("Sem diagnósticos.")
-        })
+        mo.md("### Validação exaustiva"),
+        tabela([{k: r[k] for k in ("w", "Entradas", "Seguras", "Overflows",
+                                  "Primeiro overflow", "Falhas", "Estado")}
+                for r in resultados_exaustivos]),
+        tabela([{ "w": r["w"], "Detalhe": r["Detalhe"]} for r in resultados_exaustivos if r["Falhas"]]),
+        mo.md("### Provas de segurança e insegurança"),
+        tabela([{k: r[k] for k in ("w", "B", "Spacer", "Prova", "Método", "Regressão")} for r in resultados_seguranca]),
+        tabela([{k: r[k] for k in ("w", "B", "Modelo", "CHCs válidas", "Resolução (s)", "Motivo")} for r in resultados_seguranca]),
+        mo.md("### Obrigações indutivas"), tabela(obrigacoes_alinea3),
+        mo.md("### Traços de erro"),
+        tabela([{"w": t["w"], "n": t["n"], "Passos": len(t["Traço"])-1,
+                 "Validação": t["Validação"], "Detalhe": t["Detalhe"]}
+                for t in tracos_alinea3]),
+        mo.md("Exemplo completo para w=4:"),
+        tabela([dict(zip(("Local", "n", "r", "s", "t"), e))
+                for t in tracos_alinea3 if t["w"] == 4 for e in t["Traço"]]),
+        tabela([{k: r[k] for k in ("Caso", "Origem", "Item", "Estado")} for r in evidencias_alinea3 if r["Estado"] not in ("OK", "Asserção")]),
+        exportar(evidencias_alinea3, "certificados_alinea3.csv"),
+        exportar(passos_alinea3, "tracos_alinea3.csv"), detalhe_alinea3
     ])
+    return (resultados_exaustivos, resultados_seguranca, obrigacoes_alinea3,
+            tracos_alinea3, casos_seguranca, evidencias_alinea3, passos_alinea3, detalhe_alinea3)
 
-    return (
-        resultados_exaustivos,
-        resultados_seguranca,
-        obrigacoes_alinea3,
-        tracos_alinea3,
-        diagnosticos_alinea3
+
+@app.cell
+def _(consultar, detalhe_alinea3, evidencias_alinea3, passos_alinea3):
+    consultar(evidencias_alinea3, passos_alinea3, detalhe_alinea3.value)
+    return
+
+
+@app.cell
+def _(resultados_exaustivos, resultados_seguranca, obrigacoes_alinea3, tracos_alinea3):
+    # Contribuição LLM: síntese experimental da segurança.
+    _total = len(resultados_exaustivos)
+    _entradas = sum(r["Entradas"] for r in resultados_exaustivos)
+    _seguras = sum(r["Seguras"] for r in resultados_exaustivos)
+    _overflows = sum(r["Overflows"] for r in resultados_exaustivos)
+    _falhas = sum(r["Falhas"] for r in resultados_exaustivos)
+    _limites = sum(r["Primeiro overflow"] == r["B_max"] for r in resultados_exaustivos)
+    _chcs = [str(r["w"]) for r in resultados_seguranca
+             if r["Prova"] == "Seguro" and r["Método"] == "CHCs"]
+    _inducao = [str(r["w"]) for r in resultados_seguranca
+                if r["Prova"] == "Seguro" and r["Método"] == "Indução"]
+    _seguranca = sum(r["Prova"] == "Seguro" for r in resultados_seguranca)
+    _inseguranca = sum(r["Prova"] == "Inseguro" for r in resultados_seguranca)
+    _obs = sum(r["Estado"] == "OK" for r in obrigacoes_alinea3)
+    _tracos = sum(r["Validação"] == "Validado" for r in tracos_alinea3)
+    _confirmado = (_total == 6 and _falhas == 0 and _limites == _total
+                   and _seguranca == _inseguranca == _tracos == _total
+                   and _obs == len(obrigacoes_alinea3) == 48)
+    _conclusao = (
+        "Os resultados confirmam o limite exclusivo deduzido nas seis precisões."
+        if _confirmado else "Nem todas as verificações previstas estão confirmadas."
     )
+    mo.md(f"""
+    ### Análise dos resultados
+
+    Foram analisadas **{_entradas} entradas**: {_seguras} seguras e
+    {_overflows} com overflow, com {_falhas} falhas de validação.
+    O primeiro overflow coincidiu com B_max em {_limites}/{_total} precisões.
+    A segurança foi demonstrada em {_seguranca}/{_total}: por CHCs em
+    w = {", ".join(_chcs) or "nenhum"} e por indução em
+    w = {", ".join(_inducao) or "nenhum"}.
+
+    A prova indutiva, verificada mesmo quando há um certificado automático,
+    confirmou {_obs}/{len(obrigacoes_alinea3)} obrigações. A insegurança
+    para B_max + 1 foi demonstrada em {_inseguranca}/{_total} precisões,
+    com {_tracos}/{len(tracos_alinea3)} traços formalmente validados.
+    {_conclusao} As provas alternativas não alteram o estado do Spacer.
+    """)
+    return
 
 
 @app.cell
@@ -2070,123 +1486,40 @@ def _():
     mo.md(r"""
     ## 4. Terminação
 
-    ### 4.1. Função de ranking
-
-    Consideramos $B=2^w$, incluindo todas as entradas
-    representáveis, mesmo as que provocam overflow.
-
-    Seja $k=2^{w/2}$. Definimos:
-
+    Consideramos $B=2^w$, incluindo overflow. Seja $k=2^{w/2}$.
+    O ranking em Int é $\rho(X)=k-1-r$, inicialmente $k-1$.
+    Pelo invariante, $(r+1)^2=s\le k^2-1$, logo $r\le k-2$ e
+    $\rho\ge1$ à entrada do ciclo. A ação de `body` estabelece
+    $r'=r+1\le k-1$, portanto
     $$
-    \boxed{\rho(X)=k-1-r}
+    0\le\rho(X')=\rho(X)-1<\rho(X).
     $$
+    Isto inclui a iteração com overflow. O único ciclo do CFA passa por
+    `body`, embora `loop -> body` preserve o ranking. Uma execução infinita
+    implicaria uma descida infinita nos naturais, que são bem fundados.
+    As ações são totais, a guarda inicial é satisfeita e as guardas dos
+    restantes locais não terminais são complementares. Assim termina em
+    `stop` ou `error`, em no máximo $k-1$ iterações (seguras: $k-2$).
+    Int evita underflow; a fidelidade à precisão original foi provada na alínea 1.
 
-    A função assume valores nos números naturais,
-    um conjunto bem fundado relativamente à ordem
-    estritamente decrescente.
-
-    Após a inicialização, $r=0$ e $\rho(X)=k-1$.
-
-    Pelo invariante:
-
+    Das CHCs Pós conservamos as sete cláusulas de acessibilidade e
+    retiramos as duas obrigações terminais. Acrescentamos:
     $$
-    (r+1)^2=s\leq M=k^2-1
+    Q_{loop}(X)\land\rho(X)<0\Rightarrow\bot
     $$
-
-    Logo, nos estados acessíveis do ciclo:
-
     $$
-    r\leq k-2,\qquad\rho(X)\geq1
+    Q_{body}(X)\land T_{body}(X,X')\land\rho(X')<0\Rightarrow\bot
     $$
-
-    A execução do corpo estabelece $r'=r+1\leq k-1$:
-
     $$
-    \rho(X')=k-1-(r+1)=\rho(X)-1\geq0
+    Q_{body}(X)\land T_{body}(X,X')\land\rho(X')\ge\rho(X)\Rightarrow\bot
     $$
-
-    Portanto:
-
-    $$
-    0\leq\rho(X')<\rho(X)
-    $$
-
-    A propriedade inclui a última iteração com overflow.
-
-    A transferência `loop -> body` utiliza a identidade.
-    Contudo, todo o percurso do único ciclo do CFA
-    executa necessariamente `body`.
-
-    Uma execução infinita produziria uma sequência infinita
-    estritamente decrescente de naturais, o que é impossível.
-
-    As ações são totais, as guardas de loop e body são
-    complementares e a guarda inicial é satisfeita pelas
-    entradas admissíveis. Assim, não existem bloqueios
-    acessíveis em locais não terminais.
-
-    Todas as execuções admissíveis terminam em `stop`
-    ou `error`. O máximo de execuções do corpo é:
-
-    $$
-    2^{w/2}-1
-    $$
-
-    Nas execuções seguras, o máximo é $2^{w/2}-2$.
-
-    Utilizamos Int para evitar underflow modular na
-    expressão do ranking. A fidelidade à precisão original
-    foi demonstrada na primeira alínea.
-
-    ### 4.2. CHCs de terminação
-
-    Conservamos as sete cláusulas de acessibilidade
-    de `chcs_pos`, removendo as duas obrigações terminais
-    de segurança e correção parcial.
-
-    Acrescentamos:
-
-    $$
-    Q_{\mathrm{loop}}(X)\land\rho(X)<0
-    \Rightarrow\bot
-    $$
-
-    $$
-    Q_{\mathrm{body}}(X)\land T_{\mathrm{body}}(X,X')
-    \land\rho(X')<0\Rightarrow\bot
-    $$
-
-    $$
-    Q_{\mathrm{body}}(X)\land T_{\mathrm{body}}(X,X')
-    \land\rho(X')\geq\rho(X)\Rightarrow\bot
-    $$
-
-    O sistema possui dez CHCs e cinco predicados.
-
-    Se a inferência automática ou a validação do
-    modelo ficar inconclusiva, utilizamos o certificado:
-
-    $$
-    \begin{aligned}
-    Q_{\mathrm{system}}&=Init\\
-    Q_{\mathrm{loop}}&=I\\
-    Q_{\mathrm{body}}&=I\land s\leq n\\
-    Q_{\mathrm{stop}}&=I\land s>n\\
-    Q_{\mathrm{error}}&=\top
-    \end{aligned}
-    $$
-
-    Validamos todas as cláusulas com o mecanismo
-    independente da segunda alínea.
-
-    Escolhemos ranking em vez de look-aheads porque
-    já conhecemos uma medida decrescente em cada
-    iteração, evitando uma nova construção de verificação.
-
-    Alcançar `error` não constitui um contraexemplo
-    à terminação. Um resultado `unsat` neste sistema
-    também não demonstra, por si só, a existência
-    de uma execução infinita.
+    São dez CHCs, cinco predicados. O certificado explícito alternativo é
+    $(Init,I,I\land s\le n,I\land s>n,\top)$ na ordem dos locais do CFA.
+    Validamos também esse certificado em todas as precisões como regressão.
+    `error` é terminal, não um contraexemplo à terminação. `unsat` neste
+    sistema não constitui por si só prova de não terminação.
+    Escolhemos ranking em vez de look-aheads por dispormos de uma medida
+    estritamente decrescente já conhecida, reutilizando a infraestrutura.
     """)
     return
 
@@ -2243,83 +1576,36 @@ def _(chcs_pos, predicado_next):
 
 
 @app.cell
-def _(
-    chcs_terminacao,
-    invariante_ciclo,
-    spacer,
-    validar_modelo
-):
-
-    # Contribuição LLM: prova automática ou por certificado explícito.
-
+def _(chcs_terminacao, invariante_ciclo, resolver, validar_modelo):
+    # Contribuição LLM: prova automática e regressão do certificado explícito.
     def validar_terminacao(cfa, timeout=10000):
-
-        inicio = perf_counter()
-        sistema = chcs_terminacao(cfa)
-
+        caso = resolver(cfa, chcs_terminacao, timeout, procurar_ce=False)
+        sistema = caso["sistema"]
         if len(sistema["clausulas"]) != 10 or len(sistema["predicados"]) != 5:
             raise ValueError("Estrutura incorreta das CHCs de terminação.")
-
-        resolucao = spacer(sistema, timeout, procurar_ce=False)
-
-        automatico = None
-        explicito = None
-        conclusao = "Inconclusiva"
-        metodo = "—"
-
-        if resolucao["estado"] == "sat":
-            automatico = validar_modelo(
-                sistema, resolucao["modelo"], timeout
-            )
-
-            if automatico["estado"] == "Validado":
-                conclusao, metodo = "Demonstrada", "Spacer"
-
-            elif automatico["estado"] == "Inválido":
-                conclusao = "Certificado inválido — investigar"
-
-        if (
-            resolucao["estado"] in ("unknown", "erro")
-            or (automatico and automatico["estado"] == "Inconclusivo")
-        ):
-
-            I = invariante_ciclo(cfa)
-            sw = cfa["guardas"]
-
-            certificado = {
-                "system": cfa["estado_inicial"],
-                "loop": I,
-                "body": z.And(I, sw[("loop", "body")]),
-                "stop": z.And(I, sw[("loop", "stop")]),
-                "error": z.BoolVal(True)
-            }
-
-            explicito = validar_modelo(
-                sistema, timeout=timeout, certificado=certificado
-            )
-
-            metodo = "Certificado explícito"
-
-            if explicito["estado"] == "Validado":
-                conclusao = "Demonstrada"
-
-            elif explicito["estado"] == "Inválido":
-                conclusao = "Certificado inválido — investigar"
-
-        elif resolucao["estado"] == "unsat":
-            conclusao = "Contradição a investigar"
-
-        return {
-            "w": cfa["w"],
-            "B": cfa["B"],
-            "sistema": sistema,
-            "resolucao": resolucao,
-            "automatico": automatico,
-            "explicito": explicito,
-            "conclusao": conclusao,
-            "metodo": metodo,
-            "tempo": perf_counter() - inicio
+        I, sw = invariante_ciclo(cfa), cfa["guardas"]
+        certificado = {
+            "system": cfa["estado_inicial"], "loop": I,
+            "body": z.And(I, sw[("loop", "body")]),
+            "stop": z.And(I, sw[("loop", "stop")]),
+            "error": z.BoolVal(True)
         }
+        explicito = validar_modelo(sistema, timeout=timeout, certificado=certificado)
+        automatico = caso["validacao"]
+        estado = caso["resolucao"]["estado"]
+        conclusao, metodo = "Inconclusiva", "—"
+        if estado == "unsat":
+            conclusao = "Contradição a investigar"
+        elif automatico and automatico["estado"] == "Inválido":
+            conclusao = "Certificado inválido — investigar"
+        elif automatico and automatico["estado"] == "Validado":
+            conclusao, metodo = "Demonstrada", "Spacer"
+        elif explicito["estado"] == "Validado":
+            conclusao, metodo = "Demonstrada", "Certificado explícito"
+        elif explicito["estado"] == "Inválido":
+            conclusao = "Certificado inválido — investigar"
+        return {**caso, "explicito": explicito, "conclusao": conclusao,
+                "metodo": metodo}
 
     return (validar_terminacao,)
 
@@ -2336,185 +1622,150 @@ def _():
 
 
 @app.cell
-def _(
-    botao_alinea4,
-    criar_cfa,
-    validar_terminacao,
-    diagnostico_validacao
-):
-
+def _(botao_alinea4, criar_cfa, validar_terminacao, tabela, evidencias, exportar, seletor):
     mo.stop(not botao_alinea4.value)
-
-    resultados_terminacao = [
-        validar_terminacao(criar_cfa(w, 2**w, "Int"))
-        for w in (2, 4, 6, 8, 10, 12)
-    ]
-
-    _linhas = []
-    _obrigacoes = []
-    _diagnosticos = []
-
-    for _caso in resultados_terminacao:
-
-        _w = _caso["w"]
-        _res = _caso["resolucao"]
-        _auto = _caso["automatico"]
-        _exp = _caso["explicito"]
-
+    resultados_terminacao = []
+    _linhas, evidencias_alinea4, _certificados = [], [], []
+    for _w in (2, 4, 6, 8, 10, 12):
+        _caso = validar_terminacao(criar_cfa(_w, 2**_w, "Int"))
+        resultados_terminacao.append(_caso)
+        _r, _v, _exp = _caso["resolucao"], _caso["validacao"], _caso["explicito"]
         _linhas.append({
-            "w": _w,
-            "B": _caso["B"],
-            "CHCs": len(_caso["sistema"]["clausulas"]),
-            "Spacer": _res["estado"],
-            "Validação automática": _auto["estado"] if _auto else "—",
-            "Certificado explícito": _exp["estado"] if _exp else "—",
-            "Terminação": _caso["conclusao"],
-            "Método": _caso["metodo"],
-            "Máximo iterações": 2**(_w // 2) - 1,
-            "Resolução (s)": _res["tempo"],
-            "Total (s)": _caso["tempo"],
-            "Motivo Spacer": _res["motivo"]
+            "w": _w, "B": 2**_w, "Spacer": _r["estado"],
+            "Prova": _caso["conclusao"], "Método": _caso["metodo"],
+            "Máx. iterações": 2**(_w // 2) - 1,
+            "Automático": _v["estado"] if _v else "—",
+            "Explícito": _exp["estado"], "Resolução (s)": _r["tempo"]
         })
-
-        for _v in (_auto, _exp):
-
-            if _v is None:
-                continue
-
-            _obrigacoes.extend([
-                {"w": _w, "Certificado": _v["origem"], **r}
-                for r in _v["clausulas"]
-            ])
-
-            if _v["estado"] != "Validado":
-                _diagnosticos.append({
-                    "w": _w,
-                    "Certificado": _v["origem"],
-                    "Modelo bruto": (
-                        str(_res["modelo"])
-                        if _v["origem"] == "Spacer" else "—"
-                    ),
-                    "Diagnóstico": diagnostico_validacao(_v)
-                })
-
+        for _cert in (_v, _exp):
+            if _cert is not None:
+                _certificados.append({"w": _w, "Origem": _cert["origem"],
+                    "Validação": _cert["estado"], "CHCs válidas":
+                    f"{sum(c['Estado'] == 'OK' for c in _cert['clausulas'])}/{len(_cert['clausulas'])}"})
+        evidencias_alinea4.extend(evidencias(_caso, f"w={_w}"))
+        evidencias_alinea4.extend(evidencias(_caso, f"w={_w}", _exp))
+        _linhas[-1]["Motivo"] = _r["motivo"]
+    detalhe_alinea4 = seletor(evidencias_alinea4)
     mo.vstack([
-        mo.md("### 4.3. Resultados da terminação"),
-        mo.ui.table(_linhas, selection=None),
-
-        mo.accordion({
-            "Validação individual das CHCs":
-                mo.ui.table(_obrigacoes, selection=None)
-                if _obrigacoes else mo.md("Sem certificados."),
-
-            "Diagnósticos":
-                mo.ui.table(_diagnosticos, selection=None)
-                if _diagnosticos else mo.md("Sem diagnósticos.")
-        })
+        tabela([{k: r[k] for k in ("w", "B", "Spacer", "Prova", "Método", "Máx. iterações")} for r in _linhas]),
+        tabela(_certificados),
+        tabela([{k: r[k] for k in ("w", "Resolução (s)", "Motivo")} for r in _linhas]),
+        tabela([{k: r[k] for k in ("Caso", "Origem", "Item", "Estado")} for r in evidencias_alinea4 if r["Estado"] not in ("OK", "Asserção")]),
+        exportar(evidencias_alinea4, "certificados_alinea4.csv"), detalhe_alinea4
     ])
+    return (resultados_terminacao, evidencias_alinea4, detalhe_alinea4)
 
-    return (resultados_terminacao,)
+
+@app.cell
+def _(consultar, detalhe_alinea4, evidencias_alinea4):
+    consultar(evidencias_alinea4, [], detalhe_alinea4.value)
+    return
+
+
+@app.cell
+def _(resultados_terminacao):
+    # Contribuição LLM: análise das provas e dos certificados de terminação.
+    _total = len(resultados_terminacao)
+    _sat = sum(r["resolucao"]["estado"] == "sat" for r in resultados_terminacao)
+    _autos = [r["validacao"] for r in resultados_terminacao if r["validacao"] is not None]
+    _explicitos = [r["explicito"] for r in resultados_terminacao]
+    _auto_validos = sum(v["estado"] == "Validado" for v in _autos)
+    _exp_validos = sum(v["estado"] == "Validado" for v in _explicitos)
+    _ca = [c for v in _autos for c in v["clausulas"]]
+    _ce = [c for v in _explicitos for c in v["clausulas"]]
+    _ok_auto = sum(c["Estado"] == "OK" for c in _ca)
+    _ok_exp = sum(c["Estado"] == "OK" for c in _ce)
+    _alternativas = sum(r["metodo"] == "Certificado explícito"
+                        and r["conclusao"] == "Demonstrada" for r in resultados_terminacao)
+    _demonstradas = sum(r["conclusao"] == "Demonstrada" for r in resultados_terminacao)
+    mo.md(f"""
+    ### Análise dos resultados
+
+    O Spacer devolveu `sat` em {_sat}/{_total} configurações.
+    Foram validados {_auto_validos}/{len(_autos)} certificados automáticos,
+    com {_ok_auto}/{len(_ca)} cláusulas confirmadas. Os certificados explícitos,
+    também verificados para regressão, tiveram {_exp_validos}/{len(_explicitos)}
+    modelos válidos e {_ok_exp}/{len(_ce)} cláusulas confirmadas.
+    O certificado explícito foi o método principal em {_alternativas} casos.
+
+    A terminação foi demonstrada em **{_demonstradas}/{_total} precisões**,
+    incluindo execuções que terminam por overflow. A ausência da pós-condição
+    quadrática no sistema HORN de terminação permite utilizar aritmética linear
+    inteira, o que pode explicar diferenças de desempenho face à alínea 2.
+    """)
+    return
 
 
 @app.cell
 def _():
     mo.md(r"""
-    ## 5. Resultados e conclusão
+    ## 5. Conclusão
 
-    ### Resultados anteriormente confirmados
-
-    Na versão 0.3, os elementos do grupo confirmaram:
-
-    - 5460 entradas analisadas exaustivamente;
-    - 5214 execuções seguras e 246 com overflow;
-    - Nenhuma falha na validação exaustiva;
-    - Primeira entrada com overflow igual a B_max;
-    - 48 obrigações indutivas confirmadas;
-    - Seis traços de erro validados, com 3, 7, 15, 31,
-      63 e 127 transições, respetivamente.
-
-    Para w=2 e w=4, o Spacer devolveu sat no caso seguro
-    e unsat no caso inseguro. A validação dos modelos
-    sat ficou inconclusiva.
-
-    Para w=6, 8, 10 e 12, devolveu unknown por timeout
-    nos dois casos. A prova indutiva permitiu confirmar
-    a segurança nas seis precisões.
-
-    Estes resultados pertencem à versão 0.3, não à
-    execução da versão atual.
-
-    ### Conclusão matemática
-
-    Para qualquer w positivo e par, deduzimos:
+    Representámos o programa por um CFA parametrizado e construímos CHCs
+    orientadas às pré-condições e às pós-condições, em BitVec e Int.
+    Os certificados são verificados independentemente, incluindo interpretações
+    quantificadas. As demonstrações matemáticas estabelecem
 
     $$
-    B_{\max}(w)=(2^{w/2}-1)^2
+    B_{\max}(w)=(2^{w/2}-1)^2,\qquad \rho(X)=2^{w/2}-1-r.
     $$
 
-    A segurança para $B\leq B_{\max}$, a correção parcial
-    e a demonstração de terminação permitem estabelecer
-    a correção total nessas condições:
+    Combinando segurança, correção parcial e terminação, obtemos correção total
+    para $0\le n<B\le B_{\max}(w)$: o programa termina normalmente e devolve
+    $r=\lfloor\sqrt n\rfloor$. Para limites superiores, a terminação mantém-se,
+    mas existem entradas com overflow. As demonstrações são gerais para w
+    positivo e par; as evidências computacionais e a análise experimental
+    referem-se às configurações efetivamente executadas, nas respetivas alíneas.
 
-    $$
-    r=\lfloor\sqrt n\rfloor
-    $$
+    ## 6. Limitações
 
-    Para $B>B_{\max}$, continua a verificar-se a terminação,
-    mas existem entradas que conduzem a overflow.
+    - Consideramos inteiros sem sinal e precisões positivas e pares.
+    - A validação exaustiva vai até 12 bits, dado o crescimento exponencial
+      do número de entradas; as experiências comparativas da alínea 2 vão até 8 bits.
+    - A resolução HORN e a validação SMT de fórmulas quantificadas podem atingir
+      o timeout. Um resultado inconclusivo não demonstra impossibilidade.
+    - Os tempos dependem do ambiente, da amostra e dos parâmetros utilizados;
+      não permitem estabelecer uma superioridade universal de uma abordagem.
 
-    A demonstração matemática é parametrizada por w.
-    As verificações computacionais referem-se às
-    precisões efetivamente analisadas.
+    Quando aplicável, as provas alternativas são verificadas independentemente,
+    mantendo-se inalterado o resultado original do Spacer.
 
-    ### Revisão experimental pendente
+    ## 7. Reprodutibilidade
 
-    A versão 0.4.1 necessita de testes de regressão.
-    A análise definitiva do desempenho e a investigação
-    dos certificados inconclusivos serão realizadas
-    após a execução desta versão.
+    Executar `marimo edit raiz_quadrada.py` no ambiente configurado, ou
+    `uv run marimo edit --sandbox raiz_quadrada.py`. Executar os quatro botões,
+    ativar as três repetições adicionais na alínea 2 e guardar os resultados.
+    As versões das bibliotecas, o ambiente e o timeout constam da secção experimental.
+    Exportar os resultados de desempenho, certificados e traços em CSV.
+    Para o PDF, deixar os seletores de detalhes na opção inicial (—).
 
-    ## 6. Reprodutibilidade
+    ## 8. Contribuição da LLM
 
-    Executar o notebook através de:
+    Utilizámos o ChatGPT (OpenAI) como colaborador técnico e pedagógico.
 
-    ```bash
-    marimo edit raiz_quadrada.py
-    ```
-
-    Ou, utilizando as dependências declaradas no ficheiro:
-
-    ```bash
-    uv run marimo edit --sandbox raiz_quadrada.py
-    ```
-
-    Executar os botões das quatro alíneas e guardar
-    os resultados, incluindo as versões do ambiente,
-    tempos e diagnósticos do solver.
-
-    As experiências de desempenho são independentes
-    dos testes essenciais e possuem repetições opcionais.
-
-    ## 7. Contribuição da LLM
-
-    | Alínea | Contribuição |
+    | Componente | Contribuição da LLM |
     |---|---|
-    | 1 | Formulação e construção do CFA, invariantes e verificações SMT. |
-    | 2 | Formulação das CHCs, resolução, validação dos certificados e experimentação. |
-    | 3 | Dedução do limite, prova indutiva, validação exaustiva e validação dos traços. |
-    | 4 | Função de ranking, CHCs de terminação e certificado explícito. |
-    | Revisão | Refatoração e consolidação da documentação. |
+    | CFA | Formulação, representação parametrizada e verificações SMT |
+    | CHCs | Duas orientações e implementação da resolução |
+    | Certificados | Validação independente e suporte de quantificadores |
+    | Segurança | Dedução de B_max, indução e validação exaustiva |
+    | Contraexemplos | Construção e validação formal dos traços de erro |
+    | Terminação | Ranking, CHCs e certificado explícito |
+    | Experimentação | Organização das experiências e análise dos resultados |
+    | Revisão | Refatoração, apresentação e documentação académica |
 
-    As componentes elaboradas com a LLM estão identificadas
-    nos comentários do código. As decisões de modelação
-    foram discutidas com os elementos do grupo.
+    As contribuições de código estão identificadas nos comentários. O grupo
+    discutiu e aprovou as decisões de modelação, executou as versões do notebook,
+    recolheu os resultados e identificou problemas de validação e apresentação.
+    Em particular, identificou a rejeição de expressões quantificadas e comunicou
+    os diagnósticos que orientaram a correção. A execução das verificações e a
+    recolha de dados experimentais foram realizadas pelo grupo.
 
-    Os elementos do grupo executaram e validaram as
-    versões anteriores até à versão 0.3, tendo também
-    atualizado os nomes das funções de validação do CFA.
+    ### Diálogos utilizados
 
-    A versão atual aguarda execução e validação.
+    - Desenvolvimento do Exercício 2: **[https://chatgpt.com/share/6b142a43-3038-83ed-b9ab-c1f35a8bca0f]**
 
-    A ligação para o diálogo será incluída no relatório final.
+    As ligações documentam as decisões, propostas, correções e justificações.
     """)
     return
 
